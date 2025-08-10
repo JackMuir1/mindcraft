@@ -208,6 +208,18 @@
         [
             {"role": "system", "content": "You are self-prompting with the goal: 'Build a house'. Respond:"},
             {"role": "assistant", "content": "Alright, lets start with the basic structure. !newAction(\"Build an 8x8 base for the house.\")"}
+        ],
+        [
+            {"role": "user", "content": "greg: till the dirt"},
+            {"role": "assistant", "content": "!tillDirt"},
+            {"role": "system", "content": "Code Output:\nTilled dirt at x:123, y:64, z:456."},
+            {"role": "assistant", "content": "I've tilled the dirt!"}
+        ],
+        [
+            {"role": "user", "content": "greg: plant wheat seeds at 10 64 10"},
+            {"role": "assistant", "content": "!plantSeeds(\"wheat_seeds\", 10, 64, 10)"},
+            {"role": "system", "content": "Code Output:\nPlanted wheat_seeds at x:10, y:64, z:10."},
+            {"role": "assistant", "content": "I've planted the wheat seeds!"}
         ]
     ],
 

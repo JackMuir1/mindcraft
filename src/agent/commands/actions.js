@@ -32,7 +32,7 @@ export const actionsList = [
         params: {
             'prompt': { type: 'string', description: 'A natural language prompt to guide code generation. Make a detailed step-by-step plan.' }
         },
-        perform: async function(agent, prompt) {
+         perform: async function(agent, prompt) {
             // just ignore prompt - it is now in context in chat history
             if (!settings.allow_insecure_coding) { 
                 agent.openChat('newAction is disabled. Enable with allow_insecure_coding=true in settings.js');
@@ -96,7 +96,7 @@ export const actionsList = [
             'closeness': {type: 'float', description: 'How close to get to the player.', domain: [0, Infinity]}
         },
         perform: runAsAction(async (agent, player_name, closeness) => {
-            await skills.goToPlayer(agent.bot, player_name, closeness);
+            return await skills.goToPlayer(agent.bot, player_name, closeness);
         })
     },
     {
@@ -256,7 +256,7 @@ export const actionsList = [
             'num': { type: 'int', description: 'The number of blocks to collect.', domain: [1, Number.MAX_SAFE_INTEGER] }
         },
         perform: runAsAction(async (agent, type, num) => {
-            await skills.collectBlock(agent.bot, type, num);
+            await skills.collectBloeck(agent.bot, type, num);
         }, false, 10) // 10 minute timeout
     },
     {
@@ -294,7 +294,7 @@ export const actionsList = [
             await skills.clearNearestFurnace(agent.bot);
         })
     },
-        {
+    {
         name: '!placeHere',
         description: 'Place a given block in the current location. Do NOT use to build structures, only use for single blocks/torches.',
         params: {'type': { type: 'BlockName', description: 'The block type to place.' }},
@@ -464,4 +464,38 @@ export const actionsList = [
             await skills.digDown(agent.bot, distance)
         })
     },
+    {
+        name: '!tillDirt',
+        description: 'Till the nearest dirt or grass block using a hoe.',
+        perform: runAsAction(async (agent) => {
+            return await skills.tillDirt(agent.bot);
+        })
+    },
+    {
+        name: '!plantSeeds',
+        description: 'Plant the given seed on farmland at the specified coordinates.',
+        params: {
+            'seed_name': { type: 'ItemName', description: 'The name of the seed item to plant.' },
+            'x': { type: 'int', description: 'The x coordinate of the farmland block.' },
+            'y': { type: 'int', description: 'The y coordinate of the farmland block.' },
+            'z': { type: 'int', description: 'The z coordinate of the farmland block.' }
+        },
+        perform: runAsAction(async (agent, seed_name, x, y, z) => {
+            return await skills.plantSeeds(agent.bot, seed_name, x, y, z);
+        })
+    },
+
+    // { // commented for now, causes confusion with goal command
+    //     name: '!npcGoal',
+    //     description: 'Set a simple goal for an item or building to automatically work towards. Do not use for complex goals.',
+    //     params: {
+    //         'name': { type: 'string', description: 'The name of the goal to set. Can be item or building name. If empty will automatically choose a goal.' },
+    //         'quantity': { type: 'int', description: 'The quantity of the goal to set. Default is 1.', domain: [1, Number.MAX_SAFE_INTEGER] }
+    //     },
+    //     perform: async function (agent, name=null, quantity=1) {
+    //         await agent.npc.setGoal(name, quantity);
+    //         agent.bot.emit('idle');  // to trigger the goal
+    //         return 'Set npc goal: ' + agent.npc.data.curr_goal.name;
+    //     }
+    // },
 ];

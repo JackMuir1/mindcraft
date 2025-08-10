@@ -1502,3 +1502,116 @@ export async function digDown(bot, distance = 10) {
     log(bot, `Dug down ${distance} blocks.`);
     return true;
 }
+
+export async function tillDirt(bot) {
+    /**
+     * Finds and tills the nearest dirt or grass block using a hoe.
+     * @param {MinecraftBot} bot, reference to the minecraft bot.
+     * @returns {Promise<boolean>} true if a block was tilled, false otherwise.
+     * @example
+     * await skills.tillDirt(bot);
+     **/
+    // Find a hoe in inventory
+    let hoe = bot.inventory.items().find(item => item.name.includes('hoe'));
+    if (!hoe) {
+        log(bot, `Cannot till: no hoe in inventory.`);
+        return false;
+    }
+    await bot.equip(hoe, 'hand');
+
+    // Find nearest dirt or grass block that is within 4 blocks of water
+    let candidateBlocks = world.getNearestBlocks(bot, ['dirt', 'grass_block'], 16, 100);
+    let block = null;
+
+    for (let candidate of candidateBlocks) {
+        let hasWaterNearby = false;
+        for (let dx = -4; dx <= 4; dx++) {
+            for (let dz = -4; dz <= 4; dz++) {
+                if (Math.sqrt(dx*dx + dz*dz) > 4) continue;
+                for (let dy = 0; dy >= -1; dy--) {
+                    let checkPos = candidate.position.offset(dx, dy, dz);
+                    let checkBlock = bot.blockAt(checkPos);
+                    if (checkBlock && (checkBlock.name === 'water' || checkBlock.name === 'flowing_water')) {
+                        hasWaterNearby = true;
+                        break;
+                    }
+                }
+                if (hasWaterNearby) break;
+            }
+            if (hasWaterNearby) break;
+        }
+        if (hasWaterNearby) {
+            block = candidate;
+            break;
+        }
+    }
+
+    if (!block) {
+        log(bot, `No dirt or grass block within 4 blocks of water nearby to till.`);
+        return false;
+    }
+
+    // Move close if needed
+    if (bot.entity.position.distanceTo(block.position) > 4.5) {
+        bot.pathfinder.setMovements(new pf.Movements(bot));
+        await bot.pathfinder.goto(new pf.goals.GoalNear(block.position.x, block.position.y, block.position.z, 4));
+    }
+
+    // Check block above is air
+    let above = bot.blockAt(block.position.offset(0, 1, 0));
+    if (above && above.name !== 'air') {
+        log(bot, `Cannot till: block above is ${above.name}.`);
+        return false;
+    }
+
+    // Use hoe on block
+    await bot.activateBlock(block);
+    log(bot, `Tilled ${block.name} at x:${block.position.x}, y:${block.position.y}, z:${block.position.z}.`);
+    return true;
+}
+
+export async function plantSeeds(bot, seedName, x, y, z) {
+    /**
+     * Plants the given seed on farmland at the specified position.
+     * @param {MinecraftBot} bot, reference to the minecraft bot.
+     * @param {string} seedName, the name of the seed item to plant.
+     * @param {number} x, the x coordinate of the farmland block.
+     * @param {number} y, the y coordinate of the farmland block.
+     * @param {number} z, the z coordinate of the farmland block.
+     * @returns {Promise<boolean>} true if the seed was planted, false otherwise.
+     * @example
+     * await skills.plantSeeds(bot, "wheat_seeds", 10, 64, 10);
+     **/
+    // Check if the item is a seed in inventory
+    let seed = bot.inventory.items().find(item => item.name === seedName && item.name.includes('seed'));
+    if (!seed) {
+        log(bot, `No ${seedName} in inventory or not a seed.`);
+        return false;
+    }
+
+    // Check if the block at (x, y, z) is farmland
+    let block = bot.blockAt(new Vec3(x, y, z));
+    if (!block || block.name !== 'farmland') {
+        log(bot, `Block at (${x}, ${y}, ${z}) is not farmland.`);
+        return false;
+    }
+
+    // Check if the block above is air
+    let above = bot.blockAt(new Vec3(x, y + 1, z));
+    if (!above || above.name !== 'air') {
+        log(bot, `Cannot plant: block above is not air.`);
+        return false;
+    }
+
+    // Move close if needed
+    if (bot.entity.position.distanceTo(block.position) > 4.5) {
+        bot.pathfinder.setMovements(new pf.Movements(bot));
+        await bot.pathfinder.goto(new pf.goals.GoalNear(x, y, z, 4));
+    }
+
+    // Equip the seed and place it on the top face of the farmland
+    await bot.equip(seed, 'hand');
+    await bot.placeBlock(block, new Vec3(0, 1, 0));
+    log(bot, `Planted ${seedName} at x:${x}, y:${y}, z:${z}.`);
+    return true;
+}
