@@ -115,7 +115,7 @@ export function getFirstBlockAboveHead(bot, ignore_types=null, distance=32) {
 }
 
 
-export function getNearestBlocks(bot, block_types=null, distance=16, count=10000) {
+export function getNearestBlocks(bot, block_types=null, distance=8, count=10000) {
     /**
      * Get a list of the nearest blocks of the given types.
      * @param {Bot} bot - The bot to get the nearest block for.
@@ -138,21 +138,23 @@ export function getNearestBlocks(bot, block_types=null, distance=16, count=10000
             block_ids.push(mc.getBlockId(block_type));
         }
     }
+    return getNearestBlocksWhere(bot, block_ids, distance, count);  
+}
 
-    let positions = bot.findBlocks({matching: block_ids, maxDistance: distance, count: count});
-    let blocks = [];
-    for (let i = 0; i < positions.length; i++) {
-        let block = bot.blockAt(positions[i]);
-        let distance = positions[i].distanceTo(bot.entity.position);
-        blocks.push({ block: block, distance: distance });
-    }
-    blocks.sort((a, b) => a.distance - b.distance);
-
-    let res = [];
-    for (let i = 0; i < blocks.length; i++) {
-        res.push(blocks[i].block);
-    }
-    return res;
+export function getNearestBlocksWhere(bot, predicate, distance=8, count=10000) {
+    /**
+     * Get a list of the nearest blocks that satisfy the given predicate.
+     * @param {Bot} bot - The bot to get the nearest blocks for.
+     * @param {function} predicate - The predicate to filter the blocks.
+     * @param {number} distance - The maximum distance to search, default 16.
+     * @param {number} count - The maximum number of blocks to find, default 10000.
+     * @returns {Block[]} - The nearest blocks that satisfy the given predicate.
+     * @example
+     * let waterBlocks = world.getNearestBlocksWhere(bot, block => block.name === 'water', 16, 10);
+     **/
+    let positions = bot.findBlocks({matching: predicate, maxDistance: distance, count: count});
+    let blocks = positions.map(position => bot.blockAt(position));
+    return blocks;
 }
 
 
@@ -212,15 +214,48 @@ export function getNearbyPlayers(bot, maxDistance) {
     return res;
 }
 
-
-export function getInventoryStacks(bot) {
-    let inventory = [];
-    for (const item of bot.inventory.items()) {
-        if (item != null) {
-            inventory.push(item);
+// Helper function to get villager profession from metadata
+export function getVillagerProfession(entity) {
+    // Villager profession mapping based on metadata
+    const professions = {
+        0: 'Unemployed',
+        1: 'Armorer',
+        2: 'Butcher', 
+        3: 'Cartographer',
+        4: 'Cleric',
+        5: 'Farmer',
+        6: 'Fisherman',
+        7: 'Fletcher',
+        8: 'Leatherworker',
+        9: 'Librarian',
+        10: 'Mason',
+        11: 'Nitwit',
+        12: 'Shepherd',
+        13: 'Toolsmith',
+        14: 'Weaponsmith'
+    };
+    
+    if (entity.metadata && entity.metadata[18]) {
+        // Check if metadata[18] is an object with villagerProfession property
+        if (typeof entity.metadata[18] === 'object' && entity.metadata[18].villagerProfession !== undefined) {
+            const professionId = entity.metadata[18].villagerProfession;
+            const level = entity.metadata[18].level || 1;
+            const professionName = professions[professionId] || 'Unknown';
+            return `${professionName} L${level}`;
+        }
+        // Fallback for direct profession ID
+        else if (typeof entity.metadata[18] === 'number') {
+            const professionId = entity.metadata[18];
+            return professions[professionId] || 'Unknown';
         }
     }
-    return inventory;
+    
+    // If we can't determine profession but it's an adult villager
+    if (entity.metadata && entity.metadata[16] !== 1) { // Not a baby
+        return 'Adult';
+    }
+    
+    return 'Unknown';
 }
 
 
@@ -235,12 +270,12 @@ export function getInventoryCounts(bot) {
      * let hasWoodenPickaxe = inventory['wooden_pickaxe'] > 0;
      **/
     let inventory = {};
-    for (const item of bot.inventory.items()) {
-        if (item != null) {
-            if (inventory[item.name] == null) {
-                inventory[item.name] = 0;
+    for (const slot of bot.inventory.slots) {
+        if (slot != null && slot.name) {
+            if (inventory[slot.name] == null) {
+                inventory[slot.name] = 0;
             }
-            inventory[item.name] += item.count;
+            inventory[slot.name] += slot.count;
         }
     }
     return inventory;
@@ -305,6 +340,14 @@ export function getNearbyEntityTypes(bot) {
     return found;
 }
 
+export function isEntityType(name) {
+    /**
+     * Check if a given name is a valid entity type.
+     * @param {string} name - The name of the entity type to check.
+     * @returns {boolean} - True if the name is a valid entity type, false otherwise.
+     */
+    return mc.getEntityId(name) !== null;
+}
 
 export function getNearbyPlayerNames(bot) {
     /**
@@ -354,6 +397,7 @@ export async function isClearPath(bot, target) {
     let movements = new pf.Movements(bot)
     movements.canDig = false;
     movements.canPlaceOn = false;
+    movements.canOpenDoors = false;
     let goal = new pf.goals.GoalNear(target.position.x, target.position.y, target.position.z, 1);
     let path = await bot.pathfinder.getPathTo(movements, goal, 100);
     return path.status === 'success';
@@ -368,7 +412,7 @@ export function shouldPlaceTorch(bot) {
         nearest_torch = getNearestBlock(bot, 'wall_torch', 6);
     if (!nearest_torch) {
         const block = bot.blockAt(pos);
-        let has_torch = bot.inventory.items().find(item => item.name === 'torch');
+        let has_torch = bot.inventory.findInventoryItem('torch');
         return has_torch && block?.name === 'air';
     }
     return false;

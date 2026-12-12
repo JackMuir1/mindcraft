@@ -2,7 +2,10 @@ import * as mc from "../../utils/mcdata.js";
 import * as world from "./world.js";
 import pf from 'mineflayer-pathfinder';
 import Vec3 from 'vec3';
+import settings from "../../../settings.js";
 
+const blockPlaceDelay = settings.block_place_delay == null ? 0 : settings.block_place_delay;
+const useDelay = blockPlaceDelay > 0;
 
 export function log(bot, message) {
     bot.output += message + '\n';
@@ -24,7 +27,7 @@ async function equipHighestAttack(bot) {
         weapons = bot.inventory.items().filter(item => item.name.includes('pickaxe') || item.name.includes('shovel'));
     if (weapons.length === 0)
         return;
-    weapons.sort((a, b) => a.attackDamage < b.attackDamage);
+    weapons.sort((a, b) => b.attackDamage - a.attackDamage);
     let weapon = weapons[0];
     if (weapon)
         await bot.equip(weapon, 'hand');
@@ -49,7 +52,7 @@ export async function craftRecipe(bot, itemName, num=1) {
     // get recipes that don't require a crafting table
     let recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, null); 
     let craftingTable = null;
-    const craftingTableRange = 32;
+    const craftingTableRange = 16;
     placeTable: if (!recipes || recipes.length === 0) {
         recipes = bot.recipesFor(mc.getItemId(itemName), null, 1, true);
         if(!recipes || recipes.length === 0) break placeTable; //Don't bother going to the table if we don't have the required resources.
@@ -155,7 +158,7 @@ export async function smeltItem(bot, itemName, num=1) {
 
     let placedFurnace = false;
     let furnaceBlock = undefined;
-    const furnaceRange = 32;
+    const furnaceRange = 16;
     furnaceBlock = world.getNearestBlock(bot, 'furnace', furnaceRange);
     if (!furnaceBlock){
         // Try to place furnace
@@ -225,28 +228,33 @@ export async function smeltItem(bot, itemName, num=1) {
     await furnace.putInput(mc.getItemId(itemName), null, num);
     // wait for the items to smelt
     let total = 0;
-    let collected_last = true;
     let smelted_item = null;
     await new Promise(resolve => setTimeout(resolve, 200));
+    let last_collected = Date.now();
     while (total < num) {
-        await new Promise(resolve => setTimeout(resolve, 10000));
-        console.log('checking...');
-        let collected = false;
+        await new Promise(resolve => setTimeout(resolve, 1000));
         if (furnace.outputItem()) {
             smelted_item = await furnace.takeOutput();
             if (smelted_item) {
                 total += smelted_item.count;
-                collected = true;
+                last_collected = Date.now();
             }
         }
-        if (!collected && !collected_last) {
-            break; // if nothing was collected this time or last time
+        if (Date.now() - last_collected > 11000) {
+            break; // if nothing has been collected in 11 seconds, stop
         }
-        collected_last = collected;
         if (bot.interrupt_code) {
             break;
         }
     }
+    // take all remaining in input/fuel slots
+    if (furnace.inputItem()) {
+        await furnace.takeInput();
+    }
+    if (furnace.fuelItem()) {
+        await furnace.takeFuel();
+    }
+
     await bot.closeWindow(furnace);
 
     if (placedFurnace) {
@@ -412,6 +420,7 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
      * @param {MinecraftBot} bot, reference to the minecraft bot.
      * @param {string} blockType, the type of block to collect.
      * @param {number} num, the number of blocks to collect. Defaults to 1.
+     * @param {list} exclude, a list of positions to exclude from the search. Defaults to null.
      * @returns {Promise<boolean>} true if the block was collected, false if the block type was not found.
      * @example
      * await skills.collectBlock(bot, "oak_log");
@@ -427,23 +436,38 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         blocktypes.push('deepslate_'+blockType);
     if (blockType === 'dirt')
         blocktypes.push('grass_block');
+    if (blockType === 'cobblestone')
+        blocktypes.push('stone');
+    const isLiquid = blockType === 'lava' || blockType === 'water';
 
     let collected = 0;
 
+    const movements = new pf.Movements(bot);
+    movements.dontMineUnderFallingBlock = false;
+    movements.dontCreateFlow = true;
+
+    // Blocks to ignore safety for, usually next to lava/water
+    const unsafeBlocks = ['obsidian'];
+
     for (let i=0; i<num; i++) {
-        let blocks = world.getNearestBlocks(bot, blocktypes, 64);
-        if (exclude) {
-            for (let position of exclude) {
-                blocks = blocks.filter(
-                    block => block.position.x !== position.x || block.position.y !== position.y || block.position.z !== position.z
-                );
+        let blocks = world.getNearestBlocksWhere(bot, block => {
+            if (!blocktypes.includes(block.name)) {
+                return false;
             }
-        }
-        const movements = new pf.Movements(bot);
-        movements.dontMineUnderFallingBlock = false;
-        blocks = blocks.filter(
-            block => movements.safeToBreak(block)
-        );
+            if (exclude) {
+                for (let position of exclude) {
+                    if (block.position.x === position.x && block.position.y === position.y && block.position.z === position.z) {
+                        return false;
+                    }
+                }
+            }
+            if (isLiquid) {
+                // collect only source blocks
+                return block.metadata === 0;
+            }
+            
+            return movements.safeToBreak(block) || unsafeBlocks.includes(block.name);
+        }, 64, 1);
 
         if (blocks.length === 0) {
             if (collected === 0)
@@ -454,21 +478,36 @@ export async function collectBlock(bot, blockType, num=1, exclude=null) {
         }
         const block = blocks[0];
         await bot.tool.equipForBlock(block);
+        if (isLiquid) {
+            const bucket = bot.inventory.findInventoryItem('bucket');
+            if (!bucket) {
+                log(bot, `Don't have bucket to harvest ${blockType}.`);
+                return false;
+            }
+            await bot.equip(bucket, 'hand');
+        }
         const itemId = bot.heldItem ? bot.heldItem.type : null
         if (!block.canHarvest(itemId)) {
             log(bot, `Don't have right tools to harvest ${blockType}.`);
             return false;
         }
         try {
-            if (mc.mustCollectManually(blockType)) {
+            let success = false;
+            if (isLiquid) {
+                success = await useToolOnBlock(bot, 'bucket', block);
+            }
+            else if (mc.mustCollectManually(blockType)) {
                 await goToPosition(bot, block.position.x, block.position.y, block.position.z, 2);
                 await bot.dig(block);
                 await pickupNearbyItems(bot);
+                success = true;
             }
             else {
                 await bot.collectBlock.collect(block);
+                success = true;
             }
-            collected++;
+            if (success)
+                collected++;
             await autoLight(bot);
         }
         catch (err) {
@@ -502,8 +541,10 @@ export async function pickupNearbyItems(bot) {
     let nearestItem = getNearestItem(bot);
     let pickedUp = 0;
     while (nearestItem) {
-        bot.pathfinder.setMovements(new pf.Movements(bot));
-        await bot.pathfinder.goto(new pf.goals.GoalFollow(nearestItem, 0.8), true);
+        let movements = new pf.Movements(bot);
+        movements.canDig = false;
+        bot.pathfinder.setMovements(movements);
+        await goToGoal(bot, new pf.goals.GoalFollow(nearestItem, 1));
         await new Promise(resolve => setTimeout(resolve, 200));
         let prev = nearestItem;
         nearestItem = getNearestItem(bot);
@@ -533,6 +574,7 @@ export async function breakBlockAt(bot, x, y, z) {
     let block = bot.blockAt(Vec3(x, y, z));
     if (block.name !== 'air' && block.name !== 'water' && block.name !== 'lava') {
         if (bot.modes.isOn('cheat')) {
+            if (useDelay) { await new Promise(resolve => setTimeout(resolve, blockPlaceDelay)); }
             let msg = '/setblock ' + Math.floor(x) + ' ' + Math.floor(y) + ' ' + Math.floor(z) + ' air';
             bot.chat(msg);
             log(bot, `Used /setblock to break block at ${x}, ${y}, ${z}.`);
@@ -545,7 +587,7 @@ export async function breakBlockAt(bot, x, y, z) {
             movements.canPlaceOn = false;
             movements.allow1by1towers = false;
             bot.pathfinder.setMovements(movements);
-            await bot.pathfinder.goto(new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
+            await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
         }
         if (bot.game.gameMode !== 'creative') {
             await bot.tool.equipForBlock(block);
@@ -570,7 +612,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
     /**
      * Place the given block type at the given position. It will build off from any adjacent blocks. Will fail if there is a block in the way or nothing to build off of.
      * @param {MinecraftBot} bot, reference to the minecraft bot.
-     * @param {string} blockType, the type of block to place.
+     * @param {string} blockType, the type of block to place, which can be a block or item name.
      * @param {number} x, the x coordinate of the block to place.
      * @param {number} y, the y coordinate of the block to place.
      * @param {number} z, the z coordinate of the block to place.
@@ -582,11 +624,6 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
      * await skills.placeBlock(bot, "oak_log", p.x + 2, p.y, p.x);
      * await skills.placeBlock(bot, "torch", p.x + 1, p.y, p.x, 'side');
      **/
-    if (!mc.getBlockId(blockType) && blockType !== 'air') {
-        log(bot, `Invalid block type: ${blockType}.`);
-        return false;
-    }
-
     const target_dest = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
 
     if (blockType === 'air') {
@@ -596,7 +633,7 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
 
     if (bot.modes.isOn('cheat') && !dontCheat) {
         if (bot.restrict_to_inventory) {
-            let block = bot.inventory.items().find(item => item.name === blockType);
+            let block = bot.inventory.findInventoryItem(blockType);
             if (!block) {
                 log(bot, `Cannot place ${blockType}, you are restricted to your current inventory.`);
                 return false;
@@ -629,38 +666,46 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         if (blockType.includes('stairs')) {
             blockType += `[facing=${face}]`;
         }
+        if (useDelay) { await new Promise(resolve => setTimeout(resolve, blockPlaceDelay)); }
         let msg = '/setblock ' + Math.floor(x) + ' ' + Math.floor(y) + ' ' + Math.floor(z) + ' ' + blockType;
         bot.chat(msg);
         if (blockType.includes('door'))
+            if (useDelay) { await new Promise(resolve => setTimeout(resolve, blockPlaceDelay)); }
             bot.chat('/setblock ' + Math.floor(x) + ' ' + Math.floor(y+1) + ' ' + Math.floor(z) + ' ' + blockType + '[half=upper]');
         if (blockType.includes('bed'))
+            if (useDelay) { await new Promise(resolve => setTimeout(resolve, blockPlaceDelay)); }
             bot.chat('/setblock ' + Math.floor(x) + ' ' + Math.floor(y) + ' ' + Math.floor(z-1) + ' ' + blockType + '[part=head]');
         log(bot, `Used /setblock to place ${blockType} at ${target_dest}.`);
         return true;
     }
 
-    
     let item_name = blockType;
     if (item_name == "redstone_wire")
         item_name = "redstone";
-    let block = bot.inventory.items().find(item => item.name === item_name);
-    if (!block && bot.game.gameMode === 'creative' && !bot.restrict_to_inventory) {
-        await bot.creative.setInventorySlot(36, mc.makeItem(item_name, 1)); // 36 is first hotbar slot
-        block = bot.inventory.items().find(item => item.name === item_name);
+    else if (item_name === 'water') {
+        item_name = 'water_bucket';
     }
-    if (!block) {
-        log(bot, `Don't have any ${blockType} to place.`);
+    else if (item_name === 'lava') {
+        item_name = 'lava_bucket';
+    }
+    let block_item = bot.inventory.findInventoryItem(item_name);
+    if (!block_item && bot.game.gameMode === 'creative' && !bot.restrict_to_inventory) {
+        await bot.creative.setInventorySlot(36, mc.makeItem(item_name, 1)); // 36 is first hotbar slot
+        block_item = bot.inventory.findInventoryItem(item_name);
+    }
+    if (!block_item) {
+        log(bot, `Don't have any ${item_name} to place.`);
         return false;
     }
 
     const targetBlock = bot.blockAt(target_dest);
-    if (targetBlock.name === blockType) {
+    if (targetBlock.name === blockType || (targetBlock.name === 'grass_block' && blockType === 'dirt')) {
         log(bot, `${blockType} already at ${targetBlock.position}.`);
         return false;
     }
     const empty_blocks = ['air', 'water', 'lava', 'grass', 'short_grass', 'tall_grass', 'snow', 'dead_bush', 'fern'];
     if (!empty_blocks.includes(targetBlock.name)) {
-        log(bot, `${blockType} in the way at ${targetBlock.position}.`);
+        log(bot, `${targetBlock.name} in the way at ${targetBlock.position}.`);
         const removed = await breakBlockAt(bot, x, y, z);
         if (!removed) {
             log(bot, `Cannot place ${blockType} at ${targetBlock.position}: block in the way.`);
@@ -707,8 +752,9 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
 
     const pos = bot.entity.position;
     const pos_above = pos.plus(Vec3(0,1,0));
-    const dont_move_for = ['torch', 'redstone_torch', 'redstone_wire', 'lever', 'button', 'rail', 'detector_rail', 'powered_rail', 'activator_rail', 'tripwire_hook', 'tripwire', 'water_bucket'];
-    if (!dont_move_for.includes(blockType) && (pos.distanceTo(targetBlock.position) < 1 || pos_above.distanceTo(targetBlock.position) < 1)) {
+    const dont_move_for = ['torch', 'redstone_torch', 'redstone', 'lever', 'button', 'rail', 'detector_rail', 
+        'powered_rail', 'activator_rail', 'tripwire_hook', 'tripwire', 'water_bucket', 'string'];
+    if (!dont_move_for.includes(item_name) && (pos.distanceTo(targetBlock.position) < 1.1 || pos_above.distanceTo(targetBlock.position) < 1.1)) {
         // too close
         let goal = new pf.goals.GoalNear(targetBlock.position.x, targetBlock.position.y, targetBlock.position.z, 2);
         let inverted_goal = new pf.goals.GoalInvert(goal);
@@ -720,18 +766,22 @@ export async function placeBlock(bot, blockType, x, y, z, placeOn='bottom', dont
         let pos = targetBlock.position;
         let movements = new pf.Movements(bot);
         bot.pathfinder.setMovements(movements);
-        await bot.pathfinder.goto(new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
+        await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
     }
-    
-    await bot.equip(block, 'hand');
-    await bot.lookAt(buildOffBlock.position);
 
     // will throw error if an entity is in the way, and sometimes even if the block was placed
     try {
-        await bot.placeBlock(buildOffBlock, faceVec);
-        log(bot, `Placed ${blockType} at ${target_dest}.`);
-        await new Promise(resolve => setTimeout(resolve, 200));
-        return true;
+        if (item_name.includes('bucket')) {
+            await useToolOnBlock(bot, item_name, buildOffBlock);
+        }
+        else {
+            await bot.equip(block_item, 'hand');
+            await bot.lookAt(buildOffBlock.position.offset(0.5, 0.5, 0.5));
+            await bot.placeBlock(buildOffBlock, faceVec);
+            log(bot, `Placed ${blockType} at ${target_dest}.`);
+            await new Promise(resolve => setTimeout(resolve, 200));
+            return true;
+        }
     } catch (err) {
         log(bot, `Failed to place ${blockType} at ${target_dest}.`);
         return false;
@@ -747,10 +797,21 @@ export async function equip(bot, itemName) {
      * @example
      * await skills.equip(bot, "iron_pickaxe");
      **/
+    if (itemName === 'hand') {
+        await bot.unequip('hand');
+        log(bot, `Unequipped hand.`);
+        return true;
+    }
     let item = bot.inventory.slots.find(slot => slot && slot.name === itemName);
     if (!item) {
-        log(bot, `You do not have any ${itemName} to equip.`);
-        return false;
+        if (bot.game.gameMode === "creative") {
+            await bot.creative.setInventorySlot(36, mc.makeItem(itemName, 1));
+            item = bot.inventory.findInventoryItem(itemName);
+        }
+        else {
+            log(bot, `You do not have any ${itemName} to equip.`);
+            return false;
+        }
     }
     if (itemName.includes('leggings')) {
         await bot.equip(item, 'legs');
@@ -786,7 +847,7 @@ export async function discard(bot, itemName, num=-1) {
      **/
     let discarded = 0;
     while (true) {
-        let item = bot.inventory.items().find(item => item.name === itemName);
+        let item = bot.inventory.findInventoryItem(itemName);
         if (!item) {
             break;
         }
@@ -820,7 +881,7 @@ export async function putInChest(bot, itemName, num=-1) {
         log(bot, `Could not find a chest nearby.`);
         return false;
     }
-    let item = bot.inventory.items().find(item => item.name === itemName);
+    let item = bot.inventory.findInventoryItem(itemName);
     if (!item) {
         log(bot, `You do not have any ${itemName} to put in the chest.`);
         return false;
@@ -920,7 +981,7 @@ export async function consume(bot, itemName="") {
      **/
     let item, name;
     if (itemName) {
-        item = bot.inventory.items().find(item => item.name === itemName);
+        item = bot.inventory.findInventoryItem(itemName);
         name = itemName;
     }
     if (!item) {
@@ -945,6 +1006,10 @@ export async function giveToPlayer(bot, itemType, username, num=1) {
      * @example
      * await skills.giveToPlayer(bot, "oak_log", "player1");
      **/
+    if (bot.username === username) {
+        log(bot, `You cannot give items to yourself.`);
+        return false;
+    }
     let player = bot.players[username].entity
     if (!player) {
         log(bot, `Could not find ${username}.`);
@@ -1002,6 +1067,116 @@ export async function giveToPlayer(bot, itemType, username, num=1) {
     return false;
 }
 
+export async function goToGoal(bot, goal) {
+    /**
+     * Navigate to the given goal. Use doors and attempt minimally destructive movements.
+     * @param {MinecraftBot} bot, reference to the minecraft bot.
+     * @param {pf.goals.Goal} goal, the goal to navigate to.
+     **/
+
+    const nonDestructiveMovements = new pf.Movements(bot);
+    const dontBreakBlocks = ['glass', 'glass_pane'];
+    for (let block of dontBreakBlocks) {
+        nonDestructiveMovements.blocksCantBreak.add(mc.getBlockId(block));
+    }
+    nonDestructiveMovements.placeCost = 2;
+    nonDestructiveMovements.digCost = 10;
+
+    const destructiveMovements = new pf.Movements(bot);
+
+    let final_movements = destructiveMovements;
+
+    const pathfind_timeout = 1000;
+    if (await bot.pathfinder.getPathTo(nonDestructiveMovements, goal, pathfind_timeout).status === 'success') {
+        final_movements = nonDestructiveMovements;
+        log(bot, `Found non-destructive path.`);
+    }
+    else if (await bot.pathfinder.getPathTo(destructiveMovements, goal, pathfind_timeout).status === 'success') {
+        log(bot, `Found destructive path.`);
+    }
+    else {
+        log(bot, `Path not found, but attempting to navigate anyway using destructive movements.`);
+    }
+
+    const doorCheckInterval = startDoorInterval(bot);
+
+    bot.pathfinder.setMovements(final_movements);
+    try {
+        await bot.pathfinder.goto(goal);
+        clearInterval(doorCheckInterval);
+        return true;
+    } catch (err) {
+        clearInterval(doorCheckInterval);
+        // we need to catch so we can clean up the door check interval, then rethrow the error
+        throw err;
+    }
+}
+
+let _doorInterval = null;
+function startDoorInterval(bot) {
+    /**
+     * Start helper interval that opens nearby doors if the bot is stuck.
+     * @param {MinecraftBot} bot, reference to the minecraft bot.
+     * @returns {number} the interval id.
+     **/
+    if (_doorInterval) {
+        clearInterval(_doorInterval);
+    }
+    let prev_pos = bot.entity.position.clone();
+    let prev_check = Date.now();
+    let stuck_time = 0;
+
+
+    const doorCheckInterval = setInterval(() => {
+        const now = Date.now();
+        if (bot.entity.position.distanceTo(prev_pos) >= 0.1) {
+            stuck_time = 0;
+        } else {
+            stuck_time += now - prev_check;
+        }
+        
+        if (stuck_time > 1200) {
+            // shuffle positions so we're not always opening the same door
+            const positions = [
+                bot.entity.position.clone(),
+                bot.entity.position.offset(0, 0, 1),
+                bot.entity.position.offset(0, 0, -1), 
+                bot.entity.position.offset(1, 0, 0),
+                bot.entity.position.offset(-1, 0, 0),
+            ]
+            let elevated_positions = positions.map(position => position.offset(0, 1, 0));
+            positions.push(...elevated_positions);
+            positions.push(bot.entity.position.offset(0, 2, 0)); // above head
+            positions.push(bot.entity.position.offset(0, -1, 0)); // below feet
+            
+            let currentIndex = positions.length;
+            while (currentIndex != 0) {
+                let randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [positions[currentIndex], positions[randomIndex]] = [
+                positions[randomIndex], positions[currentIndex]];
+            }
+            
+            for (let position of positions) {
+                let block = bot.blockAt(position);
+                if (block && block.name &&
+                    !block.name.includes('iron') &&
+                    (block.name.includes('door') ||
+                     block.name.includes('fence_gate') ||
+                     block.name.includes('trapdoor'))) 
+                {
+                    bot.activateBlock(block);
+                    break;
+                }
+            }
+            stuck_time = 0;
+        }
+        prev_pos = bot.entity.position.clone();
+        prev_check = now;
+    }, 200);
+    _doorInterval = doorCheckInterval;
+    return doorCheckInterval;
+}
 
 export async function goToPosition(bot, x, y, z, min_distance=2) {
     /**
@@ -1026,10 +1201,7 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         return true;
     }
     
-    const movements = new pf.Movements(bot);
-    bot.pathfinder.setMovements(movements);
-    
-    const checkProgress = () => {
+    const checkDigProgress = () => {
         if (bot.targetDigBlock) {
             const targetBlock = bot.targetDigBlock;
             const itemId = bot.heldItem ? bot.heldItem.type : null;
@@ -1041,17 +1213,24 @@ export async function goToPosition(bot, x, y, z, min_distance=2) {
         }
     };
     
-    const progressInterval = setInterval(checkProgress, 1000);
+    const progressInterval = setInterval(checkDigProgress, 1000);
     
     try {
-        await bot.pathfinder.goto(new pf.goals.GoalNear(x, y, z, min_distance));
-        log(bot, `You have reached at ${x}, ${y}, ${z}.`);
-        return true;
+        await goToGoal(bot, new pf.goals.GoalNear(x, y, z, min_distance));
+        clearInterval(progressInterval);
+        const distance = bot.entity.position.distanceTo(new Vec3(x, y, z));
+        if (distance <= min_distance+1) {
+            log(bot, `You have reached at ${x}, ${y}, ${z}.`);
+            return true;
+        }
+        else {
+            log(bot, `Unable to reach ${x}, ${y}, ${z}, you are ${Math.round(distance)} blocks away.`);
+            return false;
+        }
     } catch (err) {
         log(bot, `Pathfinding stopped: ${err.message}.`);
-        return false;
-    } finally {
         clearInterval(progressInterval);
+        return false;
     }
 }
 
@@ -1071,7 +1250,18 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
         log(bot, `Maximum search range capped at ${MAX_RANGE}. `);
         range = MAX_RANGE;
     }
-    let block = world.getNearestBlock(bot, blockType, range);
+    let block = null;
+    if (blockType === 'water' || blockType === 'lava') {
+        let blocks = world.getNearestBlocksWhere(bot, block => block.name === blockType && block.metadata === 0, range, 1);
+        if (blocks.length === 0) {
+            log(bot, `Could not find any source ${blockType} in ${range} blocks, looking for uncollectable flowing instead...`);
+            blocks = world.getNearestBlocksWhere(bot, block => block.name === blockType, range, 1);
+        }
+        block = blocks[0];
+    }
+    else {
+        block = world.getNearestBlock(bot, blockType, range);
+    }
     if (!block) {
         log(bot, `Could not find any ${blockType} in ${range} blocks.`);
         return false;
@@ -1079,7 +1269,6 @@ export async function goToNearestBlock(bot, blockType,  min_distance=2, range=64
     log(bot, `Found ${blockType} at ${block.position}. Navigating...`);
     await goToPosition(bot, block.position.x, block.position.y, block.position.z, min_distance);
     return true;
-    
 }
 
 export async function goToNearestEntity(bot, entityType, min_distance=2, range=64) {
@@ -1112,7 +1301,10 @@ export async function goToPlayer(bot, username, distance=3) {
      * @example
      * await skills.goToPlayer(bot, "player");
      **/
-
+    if (bot.username === username) {
+        log(bot, `You are already at ${username}.`);
+        return true;
+    }
     if (bot.modes.isOn('cheat')) {
         bot.chat('/tp @s ' + username);
         log(bot, `Teleported to ${username}.`);
@@ -1127,9 +1319,10 @@ export async function goToPlayer(bot, username, distance=3) {
         return false;
     }
 
-    const move = new pf.Movements(bot);
-    bot.pathfinder.setMovements(move);
-    await bot.pathfinder.goto(new pf.goals.GoalFollow(player, distance), true);
+    distance = Math.max(distance, 0.5);
+    const goal = new pf.goals.GoalFollow(player, distance);
+
+    await goToGoal(bot, goal, true);
 
     log(bot, `You have reached ${username}.`);
 }
@@ -1149,24 +1342,54 @@ export async function followPlayer(bot, username, distance=4) {
         return false;
 
     const move = new pf.Movements(bot);
+    move.digCost = 10;
     bot.pathfinder.setMovements(move);
+    let doorCheckInterval = startDoorInterval(bot);
+
     bot.pathfinder.setGoal(new pf.goals.GoalFollow(player, distance), true);
     log(bot, `You are now actively following player ${username}.`);
+
 
     while (!bot.interrupt_code) {
         await new Promise(resolve => setTimeout(resolve, 500));
         // in cheat mode, if the distance is too far, teleport to the player
-        if (bot.modes.isOn('cheat') && bot.entity.position.distanceTo(player.position) > 100 && player.isOnGround) {
+        const distance_from_player = bot.entity.position.distanceTo(player.position);
+
+        const teleport_distance = 100;
+        const ignore_modes_distance = 30; 
+        const nearby_distance = distance + 2;
+
+        if (distance_from_player > teleport_distance && bot.modes.isOn('cheat')) {
+            // teleport with cheat mode
             await goToPlayer(bot, username);
         }
-        if (bot.modes.isOn('unstuck')) {
-            const is_nearby = bot.entity.position.distanceTo(player.position) <= distance + 1;
-            if (is_nearby)
-                bot.modes.pause('unstuck');
-            else
-                bot.modes.unpause('unstuck');
+        else if (distance_from_player > ignore_modes_distance) {
+            // these modes slow down the bot, and we want to catch up
+            bot.modes.pause('item_collecting');
+            bot.modes.pause('hunting');
+            bot.modes.pause('torch_placing');
+        }
+        else if (distance_from_player <= ignore_modes_distance) {
+            bot.modes.unpause('item_collecting');
+            bot.modes.unpause('hunting');
+            bot.modes.unpause('torch_placing');
+        }
+
+        if (distance_from_player <= nearby_distance) {
+            clearInterval(doorCheckInterval);
+            doorCheckInterval = null;
+            bot.modes.pause('unstuck');
+            bot.modes.pause('elbow_room');
+        }
+        else {
+            if (!doorCheckInterval) {
+                doorCheckInterval = startDoorInterval(bot);
+            }
+            bot.modes.unpause('unstuck');
+            bot.modes.unpause('elbow_room');
         }
     }
+    clearInterval(doorCheckInterval);
     return true;
 }
 
@@ -1189,7 +1412,6 @@ export async function moveAway(bot, distance) {
         const move = new pf.Movements(bot);
         const path = await bot.pathfinder.getPathTo(move, inverted_goal, 10000);
         let last_move = path.path[path.path.length-1];
-        console.log(last_move);
         if (last_move) {
             let x = Math.floor(last_move.x);
             let y = Math.floor(last_move.y);
@@ -1199,9 +1421,9 @@ export async function moveAway(bot, distance) {
         }
     }
 
-    await bot.pathfinder.goto(inverted_goal);
+    await goToGoal(bot, inverted_goal);
     let new_pos = bot.entity.position;
-    log(bot, `Moved away from nearest entity to ${new_pos}.`);
+    log(bot, `Moved away from ${pos.floored()} to ${new_pos.floored()}.`);
     return true;
 }
 
@@ -1363,10 +1585,9 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
      * let position = world.getPosition(bot);
      * await skills.tillAndSow(bot, position.x, position.y - 1, position.x, "wheat");
      **/
-    x = Math.round(x);
-    y = Math.round(y);
-    z = Math.round(z);
-    let block = bot.blockAt(new Vec3(x, y, z));
+    let pos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z));
+    let block = bot.blockAt(pos);
+    log(bot, `Planting ${seedType} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
 
     if (bot.modes.isOn('cheat')) {
         let to_remove = ['_seed', '_seeds'];
@@ -1386,22 +1607,29 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
     }
     let above = bot.blockAt(new Vec3(x, y+1, z));
     if (above.name !== 'air') {
-        log(bot, `Cannot till, there is ${above.name} above the block.`);
-        return false;
+        if (block.name === 'farmland') {
+            log(bot, `Land is already farmed with ${above.name}.`);
+            return true;
+        }
+        let broken = await breakBlockAt(bot, x, y+1, z);
+        if (!broken) {
+            log(bot, `Cannot cannot break above block to till.`);
+            return false;
+        }
     }
     // if distance is too far, move to the block
     if (bot.entity.position.distanceTo(block.position) > 4.5) {
         let pos = block.position;
         bot.pathfinder.setMovements(new pf.Movements(bot));
-        await bot.pathfinder.goto(new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
+        await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
     }
     if (block.name !== 'farmland') {
         let hoe = bot.inventory.items().find(item => item.name.includes('hoe'));
-        if (!hoe) {
+        let to_equip = hoe?.name || 'diamond_hoe';
+        if (!await equip(bot, to_equip)) {
             log(bot, `Cannot till, no hoes.`);
             return false;
         }
-        await bot.equip(hoe, 'hand');
         await bot.activateBlock(block);
         log(bot, `Tilled block x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
@@ -1409,14 +1637,13 @@ export async function tillAndSow(bot, x, y, z, seedType=null) {
     if (seedType) {
         if (seedType.endsWith('seed') && !seedType.endsWith('seeds'))
             seedType += 's'; // fixes common mistake
-        let seeds = bot.inventory.items().find(item => item.name === seedType);
-        if (!seeds) {
+        let equipped_seeds = await equip(bot, seedType);
+        if (!equipped_seeds) {
             log(bot, `No ${seedType} to plant.`);
             return false;
         }
-        await bot.equip(seeds, 'hand');
 
-        await bot.placeBlock(block, new Vec3(0, -1, 0));
+        await bot.activateBlock(block);
         log(bot, `Planted ${seedType} at x:${x.toFixed(1)}, y:${y.toFixed(1)}, z:${z.toFixed(1)}.`);
     }
     return true;
@@ -1439,11 +1666,241 @@ export async function activateNearestBlock(bot, type) {
     if (bot.entity.position.distanceTo(block.position) > 4.5) {
         let pos = block.position;
         bot.pathfinder.setMovements(new pf.Movements(bot));
-        await bot.pathfinder.goto(new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
+        await goToGoal(bot, new pf.goals.GoalNear(pos.x, pos.y, pos.z, 4));
     }
     await bot.activateBlock(block);
     log(bot, `Activated ${type} at x:${block.position.x.toFixed(1)}, y:${block.position.y.toFixed(1)}, z:${block.position.z.toFixed(1)}.`);
     return true;
+}
+
+/**
+ * Helper function to find and navigate to a villager for trading
+ * @param {MinecraftBot} bot - reference to the minecraft bot
+ * @param {number} id - the entity id of the villager
+ * @returns {Promise<Object|null>} the villager entity if found and reachable, null otherwise
+ */
+async function findAndGoToVillager(bot, id) {
+    id = id+"";
+    const entity = bot.entities[id];
+    
+    if (!entity) {
+        log(bot, `Cannot find villager with id ${id}`);
+        let entities = world.getNearbyEntities(bot, 16);
+        let villager_list = "Available villagers:\n";
+        for (let entity of entities) {
+            if (entity.name === 'villager') {
+                if (entity.metadata && entity.metadata[16] === 1) {
+                    villager_list += `${entity.id}: baby villager\n`;
+                } else {
+                    const profession = world.getVillagerProfession(entity);
+                    villager_list += `${entity.id}: ${profession}\n`;
+                }
+            }
+        }
+        if (villager_list === "Available villagers:\n") {
+            log(bot, "No villagers found nearby.");
+            return null;
+        }
+        log(bot, villager_list);
+        return null;
+    }
+    
+    if (entity.entityType !== bot.registry.entitiesByName.villager.id) {
+        log(bot, 'Entity is not a villager');
+        return null;
+    }
+    
+    if (entity.metadata && entity.metadata[16] === 1) {
+        log(bot, 'This is either a baby villager or a villager with no job - neither can trade');
+        return null;
+    }
+    
+    const distance = bot.entity.position.distanceTo(entity.position);
+    if (distance > 4) {
+        log(bot, `Villager is ${distance.toFixed(1)} blocks away, moving closer...`);
+        try {
+            bot.modes.pause('unstuck');
+            const goal = new pf.goals.GoalFollow(entity, 2);
+            await goToGoal(bot, goal);
+            
+            
+            log(bot, 'Successfully reached villager');
+        } catch (err) {
+            log(bot, 'Failed to reach villager - pathfinding error or villager moved');
+            console.log(err);
+            return null;
+        } finally {
+            bot.modes.unpause('unstuck');
+        }
+    }
+    
+    return entity;
+}
+
+/**
+ * Show available trades for a specified villager
+ * @param {MinecraftBot} bot - reference to the minecraft bot
+ * @param {number} id - the entity id of the villager to show trades for
+ * @returns {Promise<boolean>} true if trades were shown successfully, false otherwise
+ * @example
+ * await skills.showVillagerTrades(bot, "123");
+ */
+export async function showVillagerTrades(bot, id) {
+    const villagerEntity = await findAndGoToVillager(bot, id);
+    if (!villagerEntity) {
+        return false;
+    }
+    
+    try {
+        const villager = await bot.openVillager(villagerEntity);
+        
+        if (!villager.trades || villager.trades.length === 0) {
+            log(bot, 'This villager has no trades available - might be sleeping, a baby, or jobless');
+            villager.close();
+            return false;
+        }
+        
+        log(bot, `Villager has ${villager.trades.length} available trades:`);
+        stringifyTrades(bot, villager.trades).forEach((trade, i) => {
+            const tradeInfo = `${i + 1}: ${trade}`;
+            console.log(tradeInfo);
+            log(bot, tradeInfo);
+        });
+        
+        villager.close();
+        return true;
+    } catch (err) {
+        log(bot, 'Failed to open villager trading interface - they might be sleeping, a baby, or jobless');
+        console.log('Villager trading error:', err.message);
+        return false;
+    }
+}
+
+/**
+ * Trade with a specified villager
+ * @param {MinecraftBot} bot - reference to the minecraft bot
+ * @param {number} id - the entity id of the villager to trade with
+ * @param {number} index - the index (1-based) of the trade to execute
+ * @param {number} count - how many times to execute the trade (optional)
+ * @returns {Promise<boolean>} true if trade was successful, false otherwise
+ * @example
+ * await skills.tradeWithVillager(bot, "123", "1", "2");
+ */
+export async function tradeWithVillager(bot, id, index, count) {
+    const villagerEntity = await findAndGoToVillager(bot, id);
+    if (!villagerEntity) {
+        return false;
+    }
+    
+    try {
+        const villager = await bot.openVillager(villagerEntity);
+        
+        if (!villager.trades || villager.trades.length === 0) {
+            log(bot, 'This villager has no trades available - might be sleeping, a baby, or jobless');
+            villager.close();
+            return false;
+        }
+        
+        const tradeIndex = parseInt(index) - 1; // Convert to 0-based index
+        const trade = villager.trades[tradeIndex];
+        
+        if (!trade) {
+            log(bot, `Trade ${index} not found. This villager has ${villager.trades.length} trades available.`);
+            villager.close();
+            return false;
+        }
+        
+        if (trade.disabled) {
+            log(bot, `Trade ${index} is currently disabled`);
+            villager.close();
+            return false;
+        }
+
+        const item_2 = trade.inputItem2 ? stringifyItem(bot, trade.inputItem2)+' ' : '';
+        log(bot, `Trading ${stringifyItem(bot, trade.inputItem1)} ${item_2}for ${stringifyItem(bot, trade.outputItem)}...`);
+        
+        const maxPossibleTrades = trade.maximumNbTradeUses - trade.nbTradeUses;
+        const requestedCount = count;
+        const actualCount = Math.min(requestedCount, maxPossibleTrades);
+        
+        if (actualCount <= 0) {
+            log(bot, `Trade ${index} has been used to its maximum limit`);
+            villager.close();
+            return false;
+        }
+        
+        if (!hasResources(villager.slots, trade, actualCount)) {
+            log(bot, `Don't have enough resources to execute trade ${index} ${actualCount} time(s)`);
+            villager.close();
+            return false;
+        }
+        
+        log(bot, `Executing trade ${index} ${actualCount} time(s)...`);
+        
+        try {
+            await bot.trade(villager, tradeIndex, actualCount);
+            log(bot, `Successfully traded ${actualCount} time(s)`);
+            villager.close();
+            return true;
+        } catch (tradeErr) {
+            log(bot, 'An error occurred while trying to execute the trade');
+            console.log('Trade execution error:', tradeErr.message);
+            villager.close();
+            return false;
+        }
+    } catch (err) {
+        log(bot, 'Failed to open villager trading interface');
+        console.log('Villager interface error:', err.message);
+        return false;
+    }
+}
+
+function hasResources(window, trade, count) {
+    const first = enough(trade.inputItem1, count);
+    const second = !trade.inputItem2 || enough(trade.inputItem2, count);
+    return first && second;
+
+    function enough(item, count) {
+        let c = 0;
+        window.forEach((element) => {
+            if (element && element.type === item.type && element.metadata === item.metadata) {
+                c += element.count;
+            }
+        });
+        return c >= item.count * count;
+    }
+}
+
+function stringifyTrades(bot, trades) {
+    return trades.map((trade) => {
+        let text = stringifyItem(bot, trade.inputItem1);
+        if (trade.inputItem2) text += ` & ${stringifyItem(bot, trade.inputItem2)}`;
+        if (trade.disabled) text += ' x '; else text += ' » ';
+        text += stringifyItem(bot, trade.outputItem);
+        return `(${trade.nbTradeUses}/${trade.maximumNbTradeUses}) ${text}`;
+    });
+}
+
+function stringifyItem(bot, item) {
+    if (!item) return 'nothing';
+    let text = `${item.count} ${item.displayName}`;
+    if (item.nbt && item.nbt.value) {
+        const ench = item.nbt.value.ench;
+        const StoredEnchantments = item.nbt.value.StoredEnchantments;
+        const Potion = item.nbt.value.Potion;
+        const display = item.nbt.value.display;
+
+        if (Potion) text += ` of ${Potion.value.replace(/_/g, ' ').split(':')[1] || 'unknown type'}`;
+        if (display) text += ` named ${display.value.Name.value}`;
+        if (ench || StoredEnchantments) {
+            text += ` enchanted with ${(ench || StoredEnchantments).value.value.map((e) => {
+                const lvl = e.lvl.value;
+                const id = e.id.value;
+                return bot.registry.enchantments[id].displayName + ' ' + lvl;
+            }).join(' ')}`;
+        }
+    }
+    return text;
 }
 
 export async function digDown(bot, distance = 10) {
@@ -1502,6 +1959,270 @@ export async function digDown(bot, distance = 10) {
     log(bot, `Dug down ${distance} blocks.`);
     return true;
 }
+
+export async function goToSurface(bot) {
+    /**
+     * Navigate to the surface (highest non-air block at current x,z).
+     * @param {MinecraftBot} bot, reference to the minecraft bot.
+     * @returns {Promise<boolean>} true if the surface was reached, false otherwise.
+     **/
+    const pos = bot.entity.position;
+    for (let y = 360; y > -64; y--) { // probably not the best way to find the surface but it works
+        const block = bot.blockAt(new Vec3(pos.x, y, pos.z));
+        if (!block || block.name === 'air' || block.name === 'cave_air') {
+            continue;
+        }
+        await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0); // this will probably work most of the time but a custom mining and towering up implementation could be added if needed
+        log(bot, `Going to the surface at y=${y+1}.`);``
+        return true;
+    }
+    return false;
+}
+
+export async function useToolOn(bot, toolName, targetName) {
+    /**
+     * Equip a tool and use it on the nearest target.
+     * @param {MinecraftBot} bot
+     * @param {string} toolName - item name of the tool to equip, or "hand" for no tool.
+     * @param {string} targetName - entity type, block type, or "nothing" for no target
+     * @returns {Promise<boolean>} true if action succeeded
+     */
+    if (!bot.inventory.slots.find(slot => slot && slot.name === toolName) && !bot.game.gameMode === 'creative') {
+        log(bot, `You do not have any ${toolName} to use.`);
+        return false;
+    }
+
+    targetName = targetName.toLowerCase();
+    if (targetName === 'nothing') {
+        const equipped = await equip(bot, toolName);
+        if (!equipped) {
+            return false;
+        }
+        await bot.activateItem();
+        log(bot, `Used ${toolName}.`);
+    } else if (world.isEntityType(targetName)) {
+        const entity = world.getNearestEntityWhere(bot, e => e.name === targetName, 64);
+        if (!entity) {
+            log(bot, `Could not find any ${targetName}.`);
+            return false;
+        }
+        await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z);
+        if (toolName === 'hand') {
+            await bot.unequip('hand');
+        }
+        else {
+            const equipped = await equip(bot, toolName);
+            if (!equipped) return false;
+        }
+        await bot.useOn(entity);
+        log(bot, `Used ${toolName} on ${targetName}.`);
+    } else {
+        let block = null;
+        if (targetName === 'water' || targetName === 'lava') {
+            // we want to get liquid source blocks, not flowing blocks
+            // so search for blocks with metadata 0 (not flowing)
+            let blocks = world.getNearestBlocksWhere(bot, block => block.name === targetName && block.metadata === 0, 64, 1);
+            if (blocks.length === 0) {
+                log(bot, `Could not find any source ${targetName}.`);
+                return false;
+            }
+            block = blocks[0];
+        }
+        else {
+            block = world.getNearestBlock(bot, targetName, 64);
+        }
+        if (!block) {
+            log(bot, `Could not find any ${targetName}.`);
+            return false;
+        }
+        return await useToolOnBlock(bot, toolName, block);
+    }
+
+    return true;
+ }
+
+ export async function useToolOnBlock(bot, toolName, block) {
+    /**
+     * Use a tool on a specific block.
+     * @param {MinecraftBot} bot
+     * @param {string} toolName - item name of the tool to equip, or "hand" for no tool.
+     * @param {Block} block - the block reference to use the tool on.
+     * @returns {Promise<boolean>} true if action succeeded
+     */
+
+    const distance = toolName === 'water_bucket' && block.name !== 'lava' ? 1.5 : 2;
+    await goToPosition(bot, block.position.x, block.position.y, block.position.z, distance);
+    await bot.lookAt(block.position.offset(0.5, 0.5, 0.5));
+
+    // if block in view is closer than the target block, it is in our way. try to move closer
+    const viewBlocked = () => {
+        const blockInView = bot.blockAtCursor(5);
+        const headPos = bot.entity.position.offset(0, bot.entity.height, 0);
+        return blockInView && 
+            !blockInView.position.equals(block.position) && 
+            blockInView.position.distanceTo(headPos) < block.position.distanceTo(headPos);
+    }
+    const blockInView = bot.blockAtCursor(5);
+    if (viewBlocked()) {
+        log(bot, `Block ${blockInView.name} is in the way, moving closer...`);
+        // choose random block next to target block, go to it
+        const nearbyPos = block.position.offset(Math.random() * 2 - 1, 0, Math.random() * 2 - 1);
+        await goToPosition(bot, nearbyPos.x, nearbyPos.y, nearbyPos.z, 1);
+        await bot.lookAt(block.position.offset(0.5, 0.5, 0.5));
+        if (viewBlocked()) {
+            const blockInView = bot.blockAtCursor(5);
+            log(bot, `Block ${blockInView.name} is in the way, not using ${toolName}.`);
+            return false;
+        }
+    }
+
+    const equipped = await equip(bot, toolName);
+
+    if (!equipped) {
+        log(bot, `Could not equip ${toolName}.`);
+        return false;
+    }
+    if (toolName.includes('bucket')) {
+        await bot.activateItem();
+    }
+    else {
+        await bot.activateBlock(block);
+    }
+    log(bot, `Used ${toolName} on ${block.name}.`);
+    return true;
+ }
+
+export async function goToSurface(bot) {
+    /**
+     * Navigate to the surface (highest non-air block at current x,z).
+     * @param {MinecraftBot} bot, reference to the minecraft bot.
+     * @returns {Promise<boolean>} true if the surface was reached, false otherwise.
+     **/
+    const pos = bot.entity.position;
+    for (let y = 360; y > -64; y--) { // probably not the best way to find the surface but it works
+        const block = bot.blockAt(new Vec3(pos.x, y, pos.z));
+        if (!block || block.name === 'air' || block.name === 'cave_air') {
+            continue;
+        }
+        await goToPosition(bot, block.position.x, block.position.y + 1, block.position.z, 0); // this will probably work most of the time but a custom mining and towering up implementation could be added if needed
+        log(bot, `Going to the surface at y=${y+1}.`);``
+        return true;
+    }
+    return false;
+}
+
+export async function useToolOn(bot, toolName, targetName) {
+    /**
+     * Equip a tool and use it on the nearest target.
+     * @param {MinecraftBot} bot
+     * @param {string} toolName - item name of the tool to equip, or "hand" for no tool.
+     * @param {string} targetName - entity type, block type, or "nothing" for no target
+     * @returns {Promise<boolean>} true if action succeeded
+     */
+    if (!bot.inventory.slots.find(slot => slot && slot.name === toolName) && !bot.game.gameMode === 'creative') {
+        log(bot, `You do not have any ${toolName} to use.`);
+        return false;
+    }
+
+    targetName = targetName.toLowerCase();
+    if (targetName === 'nothing') {
+        const equipped = await equip(bot, toolName);
+        if (!equipped) {
+            return false;
+        }
+        await bot.activateItem();
+        log(bot, `Used ${toolName}.`);
+    } else if (world.isEntityType(targetName)) {
+        const entity = world.getNearestEntityWhere(bot, e => e.name === targetName, 64);
+        if (!entity) {
+            log(bot, `Could not find any ${targetName}.`);
+            return false;
+        }
+        await goToPosition(bot, entity.position.x, entity.position.y, entity.position.z);
+        if (toolName === 'hand') {
+            await bot.unequip('hand');
+        }
+        else {
+            const equipped = await equip(bot, toolName);
+            if (!equipped) return false;
+        }
+        await bot.useOn(entity);
+        log(bot, `Used ${toolName} on ${targetName}.`);
+    } else {
+        let block = null;
+        if (targetName === 'water' || targetName === 'lava') {
+            // we want to get liquid source blocks, not flowing blocks
+            // so search for blocks with metadata 0 (not flowing)
+            let blocks = world.getNearestBlocksWhere(bot, block => block.name === targetName && block.metadata === 0, 64, 1);
+            if (blocks.length === 0) {
+                log(bot, `Could not find any source ${targetName}.`);
+                return false;
+            }
+            block = blocks[0];
+        }
+        else {
+            block = world.getNearestBlock(bot, targetName, 64);
+        }
+        if (!block) {
+            log(bot, `Could not find any ${targetName}.`);
+            return false;
+        }
+        return await useToolOnBlock(bot, toolName, block);
+    }
+
+    return true;
+ }
+
+ export async function useToolOnBlock(bot, toolName, block) {
+    /**
+     * Use a tool on a specific block.
+     * @param {MinecraftBot} bot
+     * @param {string} toolName - item name of the tool to equip, or "hand" for no tool.
+     * @param {Block} block - the block reference to use the tool on.
+     * @returns {Promise<boolean>} true if action succeeded
+     */
+
+    const distance = toolName === 'water_bucket' && block.name !== 'lava' ? 1.5 : 2;
+    await goToPosition(bot, block.position.x, block.position.y, block.position.z, distance);
+    await bot.lookAt(block.position.offset(0.5, 0.5, 0.5));
+
+    // if block in view is closer than the target block, it is in our way. try to move closer
+    const viewBlocked = () => {
+        const blockInView = bot.blockAtCursor(5);
+        const headPos = bot.entity.position.offset(0, bot.entity.height, 0);
+        return blockInView && 
+            !blockInView.position.equals(block.position) && 
+            blockInView.position.distanceTo(headPos) < block.position.distanceTo(headPos);
+    }
+    const blockInView = bot.blockAtCursor(5);
+    if (viewBlocked()) {
+        log(bot, `Block ${blockInView.name} is in the way, moving closer...`);
+        // choose random block next to target block, go to it
+        const nearbyPos = block.position.offset(Math.random() * 2 - 1, 0, Math.random() * 2 - 1);
+        await goToPosition(bot, nearbyPos.x, nearbyPos.y, nearbyPos.z, 1);
+        await bot.lookAt(block.position.offset(0.5, 0.5, 0.5));
+        if (viewBlocked()) {
+            const blockInView = bot.blockAtCursor(5);
+            log(bot, `Block ${blockInView.name} is in the way, not using ${toolName}.`);
+            return false;
+        }
+    }
+
+    const equipped = await equip(bot, toolName);
+
+    if (!equipped) {
+        log(bot, `Could not equip ${toolName}.`);
+        return false;
+    }
+    if (toolName.includes('bucket')) {
+        await bot.activateItem();
+    }
+    else {
+        await bot.activateBlock(block);
+    }
+    log(bot, `Used ${toolName} on ${block.name}.`);
+    return true;
+ }
 
 export async function tillDirt(bot) {
     /**

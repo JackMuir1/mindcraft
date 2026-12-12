@@ -12,43 +12,40 @@ import { SelfPrompter } from './self_prompter.js';
 import convoManager from './conversation.js';
 import { handleTranslation, handleEnglishTranslation } from '../utils/translator.js';
 import { addBrowserViewer } from './vision/browser_viewer.js';
-import settings from '../../settings.js';
-import { serverProxy } from './agent_proxy.js';
+import { serverProxy, sendOutputToServer } from './mindserver_proxy.js';
+import settings from './settings.js';
 import { Task } from './tasks/tasks.js';
-import { say } from './speak.js';
+import { speak } from './speak.js';
+import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 
 export class Agent {
-    async start(profile_fp, load_mem=false, init_message=null, count_id=0, task_path=null, task_id=null) {
+    async start(load_mem=false, init_message=null, count_id=0) {
         this.last_sender = null;
         this.count_id = count_id;
-        if (!profile_fp) {
-            throw new Error('No profile filepath provided');
+        this._disconnectHandled = false;
+
+        // Initialize components
+        this.actions = new ActionManager(this);
+        this.prompter = new Prompter(this, settings.profile);
+        this.name = (this.prompter.getName() || '').trim();
+        console.log(`Initializing agent ${this.name}...`);
+        
+        // Validate Name Format
+        // connection_handler now ensures the message has [LoginGuard] prefix
+        const nameCheck = validateNameFormat(this.name);
+        if (!nameCheck.success) {
+            log(this.name, nameCheck.msg);
+            process.exit(1);
+            return;
         }
         
-        console.log('Starting agent initialization with profile:', profile_fp);
-
-        
-        
-        // Initialize components with more detailed error handling
-        console.log('Initializing action manager...');
-        this.actions = new ActionManager(this);
-        console.log('Initializing prompter...');
-        this.prompter = new Prompter(this, profile_fp);
-        this.name = this.prompter.getName();
-        console.log('Initializing history...');
         this.history = new History(this);
-        console.log('Initializing coder...');
         this.coder = new Coder(this);
-        console.log('Initializing npc controller...');
         this.npc = new NPCContoller(this);
-        console.log('Initializing memory bank...');
         this.memory_bank = new MemoryBank();
-        console.log('Initializing self prompter...');
         this.self_prompter = new SelfPrompter(this);
         convoManager.initAgent(this);
-        console.log('Initializing examples...');
         await this.prompter.initExamples();
-        console.log('Initializing task...');
 
         // load mem first before doing task
         let save_data = null;
@@ -61,18 +58,37 @@ export class Agent {
         } else {
             taskStart = Date.now();
         }
-        this.task = new Task(this, task_path, task_id, taskStart);
+        this.task = new Task(this, settings.task, taskStart);
         this.blocked_actions = settings.blocked_actions.concat(this.task.blocked_actions || []);
         blacklistCommands(this.blocked_actions);
 
-        serverProxy.connect(this);
-
         console.log(this.name, 'logging into minecraft...');
         this.bot = initBot(this.name);
+        
+        // Connection Handler
+        const onDisconnect = (event, reason) => {
+            if (this._disconnectHandled) return;
+            this._disconnectHandled = true;
+
+            // Log and Analyze
+            // handleDisconnection handles logging to console and server
+            const { type } = handleDisconnection(this.name, reason);
+     
+            process.exit(1);
+        };
+        
+        // Bind events
+        this.bot.once('kicked', (reason) => onDisconnect('Kicked', reason));
+        this.bot.once('end', (reason) => onDisconnect('Disconnected', reason));
+        this.bot.on('error', (err) => {
+            if (String(err).includes('Duplicate') || String(err).includes('ECONNREFUSED')) {
+                 onDisconnect('Error', err);
+            } else {
+                 log(this.name, `[LoginGuard] Connection Error: ${String(err)}`);
+            }
+        });
 
         initModes(this);
-
-        
 
         this.bot.on('login', () => {
             console.log(this.name, 'logged in!');
@@ -84,14 +100,18 @@ export class Agent {
             else
                 this.bot.chat(`/skin clear`);
         });
-
+		const spawnTimeoutDuration = settings.spawn_timeout;
         const spawnTimeout = setTimeout(() => {
-            process.exit(0);
-        }, 30000);
+            const msg = `Bot has not spawned after ${spawnTimeoutDuration} seconds. Exiting.`;
+            log(this.name, msg);
+            process.exit(1);
+        }, spawnTimeoutDuration * 1000);
         this.bot.once('spawn', async () => {
             try {
                 clearTimeout(spawnTimeout);
                 addBrowserViewer(this.bot, count_id);
+                console.log('Initializing vision intepreter...');
+                this.vision_interpreter = new VisionInterpreter(this, settings.allow_vision);
 
                 // wait for a bit so stats are not undefined
                 await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -103,16 +123,19 @@ export class Agent {
                 this.startEvents();
               
                 if (!load_mem) {
-                    if (task_path !== null) {
+                    if (settings.task) {
                         this.task.initBotTask();
+                        this.task.setAgentGoal();
+                    }
+                } else {
+                    // set the goal without initializing the rest of the task
+                    if (settings.task) {
+                        this.task.setAgentGoal();
                     }
                 }
 
                 await new Promise((resolve) => setTimeout(resolve, 10000));
                 this.checkAllPlayersPresent();
-              
-                console.log('Initializing vision intepreter...');
-                this.vision_interpreter = new VisionInterpreter(this, settings.allow_vision);
 
             } catch (error) {
                 console.error('Error in spawn event:', error);
@@ -132,6 +155,7 @@ export class Agent {
         ];
         
         const respondFunc = async (username, message) => {
+            if (message === "") return;
             if (username === this.name) return;
             if (settings.only_chat_with.length > 0 && !settings.only_chat_with.includes(username)) return;
             try {
@@ -156,8 +180,12 @@ export class Agent {
 		this.respondFunc = respondFunc;
 
         this.bot.on('whisper', respondFunc);
-        if (settings.profiles.length === 1)
-            this.bot.on('chat', respondFunc);
+        
+        this.bot.on('chat', (username, message) => {
+            if (serverProxy.getNumOtherAgents() > 0) return;
+            // only respond to open chat messages when there are no other agents
+            respondFunc(username, message);
+        });
 
         // Set up auto-eat
         this.bot.autoEat.options = {
@@ -313,15 +341,22 @@ export class Agent {
                 if (checkInterrupt()) break;
                 this.self_prompter.handleUserPromptedCmd(self_prompt, isAction(command_name));
 
-                if (settings.verbose_commands) {
+                if (settings.show_command_syntax === "full") {
                     this.routeResponse(source, res);
                 }
-                else { // only output command name
+                else if (settings.show_command_syntax === "shortened") {
+                    // show only "used !commandname"
                     let pre_message = res.substring(0, res.indexOf(command_name)).trim();
                     let chat_message = `*used ${command_name.substring(1)}*`;
                     if (pre_message.length > 0)
                         chat_message = `${pre_message}  ${chat_message}`;
                     this.routeResponse(source, chat_message);
+                }
+                else {
+                    // no command at all
+                    let pre_message = res.substring(0, res.indexOf(command_name)).trim();
+                    if (pre_message.trim().length > 0)
+                        this.routeResponse(source, pre_message);
                 }
 
                 let execute_res = await executeCommand(this, res);
@@ -385,10 +420,11 @@ export class Agent {
             }
         }
         else {
-	    if (settings.speak) {
-            say(to_translate);
-	    }
-            this.bot.chat(message);
+            if (settings.speak) {
+                speak(to_translate, this.prompter.profile.speak_model);
+            }
+            if (settings.chat_ingame) {this.bot.chat(message);}
+            sendOutputToServer(this.name, message);
         }
     }
 
@@ -419,17 +455,22 @@ export class Agent {
         this.bot.on('error' , (err) => {
             console.error('Error event!', err);
         });
+        // Use connection handler for runtime disconnects
         this.bot.on('end', (reason) => {
-            console.warn('Bot disconnected! Killing agent process.', reason)
-            this.cleanKill('Bot disconnected! Killing agent process.');
+            if (!this._disconnectHandled) {
+                const { msg } = handleDisconnection(this.name, reason);
+                this.cleanKill(msg);
+            }
         });
         this.bot.on('death', () => {
             this.actions.cancelResume();
             this.actions.stop();
         });
         this.bot.on('kicked', (reason) => {
-            console.warn('Bot kicked!', reason);
-            this.cleanKill('Bot kicked! Killing agent process.');
+            if (!this._disconnectHandled) {
+                const { msg } = handleDisconnection(this.name, reason);
+                this.cleanKill(msg);
+            }
         });
         this.bot.on('messagestr', async (message, _, jsonMsg) => {
             if (jsonMsg.translate && jsonMsg.translate.startsWith('death') && message.startsWith(this.name)) {
@@ -438,7 +479,7 @@ export class Agent {
                 this.memory_bank.rememberPlace('last_death_position', death_pos.x, death_pos.y, death_pos.z);
                 let death_pos_text = null;
                 if (death_pos) {
-                    death_pos_text = `x: ${death_pos.x.toFixed(2)}, y: ${death_pos.y.toFixed(2)}, z: ${death_pos.x.toFixed(2)}`;
+                    death_pos_text = `x: ${death_pos.x.toFixed(2)}, y: ${death_pos.y.toFixed(2)}, z: ${death_pos.z.toFixed(2)}`;
                 }
                 let dimention = this.bot.game.dimension;
                 this.handleMessage('system', `You died at position ${death_pos_text || "unknown"} in the ${dimention} dimension with the final message: '${message}'. Your place of death is saved as 'last_death_position' if you want to return. Previous actions were stopped and you have respawned.`);
@@ -448,7 +489,11 @@ export class Agent {
             this.bot.clearControlStates();
             this.bot.pathfinder.stop(); // clear any lingering pathfinder
             this.bot.modes.unPauseAll();
-            this.actions.resumeAction();
+            setTimeout(() => {
+                if (this.isIdle()) {
+                    this.actions.resumeAction();
+                }
+            }, 1000);
         });
 
         // Init NPC controller
