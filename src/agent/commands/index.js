@@ -4,6 +4,8 @@ import { queryList } from './queries.js';
 import { topographyList } from './topography.js';
 import settings from '../settings.js';
 import { terrainUnavailableMessage } from '../topography/service.js';
+import { LIFE_COMMAND_NAMES, lifeEnabled } from '../../life/rules.js';
+import { toolResultText } from '../tool_result.js';
 
 let suppressNoDomainWarning = true;
 
@@ -26,9 +28,10 @@ function topographyDisabled(agent) {
     return enabled === false;
 }
 
-/** True when a command is hidden for this agent (the map commands while `cartography_enabled` is off). */
+/** True when a command is hidden for this agent (map commands without `cartography_enabled`, life tools outside life mode). */
 export function isCommandHidden(agent, name) {
     const commandName = name.startsWith('!') ? name : `!${name}`;
+    if (LIFE_COMMAND_NAMES.has(commandName)) return !lifeEnabled(settings);
     return TOPOGRAPHY_COMMANDS.has(commandName) && topographyDisabled(agent);
 }
 
@@ -49,7 +52,7 @@ export function getCommand(name) {
 export function blacklistCommands(commands) {
     const unblockable = ['!stop', '!stats', '!inventory', '!goal'];
     for (let command_name of commands) {
-        if (unblockable.includes(command_name)){
+        if (unblockable.includes(command_name) || (LIFE_COMMAND_NAMES.has(command_name) && lifeEnabled(settings))){
             console.warn(`Command ${command_name} is unblockable`);
             continue;
         }
@@ -260,7 +263,8 @@ export async function executeCommand(agent, message) {
             return `Command ${command.name} was given ${numArgs} args, but requires ${numParams(command)} args.`;
         else {
             const result = await command.perform(agent, ...parsed.args);
-            return result;
+            // Text mode wants a string; the life tools return structured results.
+            return result && typeof result === 'object' && typeof result.status === 'string' ? toolResultText(result) : result;
         }
     }
 }

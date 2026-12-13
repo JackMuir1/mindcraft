@@ -21,6 +21,8 @@ let io;
 let server;
 const agent_connections = {};
 const agent_listeners = new Set();
+// Life Test controller hooks ({request, report, state}); null when life mode is off.
+let lifeHandlers = null;
 
 const settings_spec = JSON.parse(readFileSync(path.join(__dirname, 'public/settings_spec.json'), 'utf8'));
 
@@ -69,6 +71,45 @@ export function registerAgent(settings, viewer_port, process_token) {
     const agentConnection = new AgentConnection(settings, viewer_port, process_token);
     clearAgentWatchdog(settings.profile.name);
     agent_connections[settings.profile.name] = agentConnection;
+}
+
+export function setLifeHandlers(handlers) {
+    lifeHandlers = handlers;
+}
+
+/** Removes an agent that has ended for good (life mode), so other agents stop seeing it. */
+export function unregisterAgent(agentName) {
+    clearAgentWatchdog(agentName);
+    if (!agent_connections[agentName]) return;
+    delete agent_connections[agentName];
+    agentsStatusUpdate();
+}
+
+/** Sends an event to one agent process; false when it isn't connected. */
+export function emitToAgent(agentName, event, ...args) {
+    const socket = agent_connections[agentName]?.socket;
+    if (!socket) return false;
+    socket.emit(event, ...args);
+    return true;
+}
+
+/** Sends an event to one agent process and waits for its acknowledgement. */
+export function requestFromAgent(agentName, event, payload, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+        const socket = agent_connections[agentName]?.socket;
+        if (!socket) {
+            reject(new Error(`Agent ${agentName} is not connected`));
+            return;
+        }
+        socket.timeout(timeoutMs).emit(event, payload, (error, response) => {
+            if (error) reject(new Error(`Agent ${agentName} did not answer ${event}`, { cause: error }));
+            else resolve(response);
+        });
+    });
+}
+
+export function broadcastToControl(event, data) {
+    io?.to(CONTROL_ROOM).emit(event, data);
 }
 
 export function logoutAgent(agentName) {
@@ -269,7 +310,29 @@ export function createMindServer(host_public = false, port = 8080) {
         if (controlAuthorized()) {
             socket.join(CONTROL_ROOM);
             agentsStatusUpdate(socket);
+            if (lifeHandlers) socket.emit('life-state', lifeHandlers.state());
         }
+
+        socket.on('life-request', async (agentName, request, callback) => {
+            if (typeof callback !== 'function') return;
+            if (!requireAgent(agentName, callback)) return;
+            if (!lifeHandlers) {
+                callback({ status: 'failed', text: 'Life mode is off.' });
+                return;
+            }
+            try {
+                callback(await lifeHandlers.request(agentName, request || {}));
+            } catch (error) {
+                console.error('Life request failed:', error);
+                callback({ status: 'failed', text: `The life controller failed: ${error.message}. Try again.` });
+            }
+        });
+
+        socket.on('life-report', (agentName, report) => {
+            if (!requireAgent(agentName) || !lifeHandlers) return;
+            Promise.resolve(lifeHandlers.report(agentName, report || {}))
+                .catch(error => console.error('Life report failed:', error));
+        });
 
         socket.on('create-agent', async (settings, callback) => {
             if (!requireControl(callback)) return;
@@ -355,10 +418,12 @@ export function createMindServer(host_public = false, port = 8080) {
             const target = agent_connections[agentName];
             if (!target?.socket) {
                 console.warn(`Agent ${curAgentName} tried to send a message to unavailable agent ${agentName}`);
+                lifeHandlers?.message?.(curAgentName, agentName, json, false);
                 return;
             }
             console.log(`${curAgentName} sending message to ${agentName}: ${json.message}`);
             target.socket.emit('chat-message', curAgentName, json);
+            lifeHandlers?.message?.(curAgentName, agentName, json, true);
         });
 
         socket.on('set-agent-settings', (agentName, settings) => {
@@ -404,9 +469,17 @@ export function createMindServer(host_public = false, port = 8080) {
             }
         });
 
+        // In life mode a shutdown ends the run first, so its summary and agent folders are written.
+        const stopLife = detail => Promise.resolve(lifeHandlers.stop(detail)).catch(error => console.error('Life stop failed:', error));
         socket.on('shutdown', () => {
             if (!requireControl()) return;
-            shutdown();
+            if (lifeHandlers?.stop) void stopLife('ui_shutdown');
+            else shutdown();
+        });
+
+        socket.on('life-stop', () => {
+            if (!requireControl() || !lifeHandlers?.stop) return;
+            void stopLife('ui');
         });
 
         // Task agents may end their run without receiving operator credentials.

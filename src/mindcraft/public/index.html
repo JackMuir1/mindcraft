@@ -380,6 +380,12 @@
             border-top: 1px solid #3a3a3a;
         }
         .footer-left { color: #cccccc; font-style: italic; }
+        #lifePanel { display: none; margin: 10px 0; padding: 10px; background: #2d2d2d; border-radius: 4px; }
+        #lifePanel table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        #lifePanel th, #lifePanel td { text-align: left; padding: 3px 6px; border-bottom: 1px solid #3a3a3a; }
+        #lifePanel tr.dead td { color: #888; }
+        #lifePanel .warn { color: #ff9800; }
+        #lifeRun { margin-bottom: 6px; color: #ccc; }
     </style>
 </head>
 <body>
@@ -389,6 +395,14 @@
             <span id="msStatus" class="status-badge offline">mindserver offline</span>
         </div>
         <div class="title-spacer"></div>
+    </div>
+    <div id="lifePanel">
+        <h2 style="margin:0 0 6px 0;">Life Test <button id="lifeStop" onclick="endLifeRun()" title="Write the summary, stop every agent, archive their folders and exit">End run</button></h2>
+        <div id="lifeRun"></div>
+        <table>
+            <thead><tr><th>Agent</th><th>Parents</th><th>Gen</th><th>Status</th><th>Age / max (s)</th><th>Starves in (s)</th><th>Meals</th><th>Reproduced</th><th>Handshake</th></tr></thead>
+            <tbody id="lifeRows"></tbody>
+        </table>
     </div>
     <div id="agents"></div>
 
@@ -682,6 +696,27 @@
             if (messageDiv) {
                 messageDiv.textContent = message;
             }
+        });
+
+        // Life Test panel: operator view, including the hidden max ages.
+        socket.on('life-state', (life) => {
+            const panel = document.getElementById('lifePanel');
+            if (!life) { panel.style.display = 'none'; return; }
+            panel.style.display = 'block';
+            const text = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+            const ended = life.ended ? ` | ENDED (${text(life.ended)})` : '';
+            document.getElementById('lifeStop').disabled = !!life.ended;
+            document.getElementById('lifeRun').textContent =
+                `Run ${life.run_id} | seed ${life.seed} | t = ${Math.round(life.run_s)} / ${life.run_max_seconds} s | population ${life.population} / ${life.cap} | time scale ${life.time_scale}${ended}`;
+            document.getElementById('lifeRows').innerHTML = life.agents.map(a => {
+                const living = ['alive', 'spawning', 'dying'].includes(a.status);
+                const starve = a.starvation_left == null ? '?' : Math.round(a.starvation_left);
+                const status = a.cause ? `${a.status} (${a.cause})` : a.status;
+                return `<tr class="${living ? '' : 'dead'}"><td>${text(a.name)}</td><td>${text(a.parents.join(' + ') || '-')}</td><td>${a.generation}</td>`
+                    + `<td>${text(status)}</td><td>${Math.round(a.age)} / ${Math.round(a.max_age)}</td>`
+                    + `<td class="${living && a.starvation_left != null && a.starvation_left < 20 ? 'warn' : ''}">${living ? starve : '-'}</td>`
+                    + `<td>${a.meals}</td><td>${a.reproduced ? 'yes' : 'no'}</td><td>${text(a.handshake || '-')}</td></tr>`;
+            }).join('');
         });
 
         // Subscribe to aggregated state updates (re-sent on each connect)
@@ -1090,6 +1125,9 @@
             });
         });
 
+        function endLifeRun() {
+            if (confirm('End the life run now?\nThe summary is written, every agent is stopped and the MindServer exits.')) socket.emit('life-stop');
+        }
         function restartAgent(n) { socket.emit('restart-agent', n); }
         function disconnectAgent(n) { socket.emit('stop-agent', n); }
         function startAgent(n) { 

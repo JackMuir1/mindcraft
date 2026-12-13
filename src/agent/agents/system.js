@@ -19,6 +19,14 @@ export class AgentSystem {
         this.rp=new RPAgent(agent);this.task=new TaskAgent(agent,this.queue);agent.taskAgent=this.task;
         this.pending=Promise.resolve();this.activeTask=null;this.generation=0;this.currentDirective=null;this.lastDirective=null;
         this.ready=false;this.lastCheck=now();this.retasks=0;this.lastFingerprint='';this.lastSaid=null;
+        // Notes (life mode) read by a running native loop at its next step, without cancelling its action.
+        this.inbox=new MessageQueue();
+    }
+    flushInbox() {
+        if(!this.inbox.hasItems()) return;
+        const items=this.inbox.drain();
+        void Promise.resolve(this.agent.handleMessage(items[0].source,items.map(i=>i.message).join('\n')))
+            .catch(error=>console.warn('Inbox follow-up failed:',error.message));
     }
     cancelTask() {
         this.generation++;this.task.cancelTask();this.queue.clear();clearTimeout(this.wakeTimer);this.wakeTimer=null;
@@ -58,7 +66,7 @@ export class AgentSystem {
                 }
             }
             if(!this.agent.prompter.use_brain) {
-                const runner=new TaskAgent(this.agent);
+                const runner=new TaskAgent(this.agent,this.inbox);
                 this.task=runner;this.agent.taskAgent=runner;runner.source=source;
                 let result;
                 try {
@@ -69,10 +77,11 @@ export class AgentSystem {
                         console.warn('Native conversation failed:',error.stack||error);
                         await this.say(source,responseProblem(error));
                     }
+                    this.flushInbox();
                     return false;
                 }
                 if(!result.work_done&&result.chat_response&&!interrupted()) await this.say(source,result.chat_response);
-                await this.agent.history.save();return result.usedTool;
+                await this.agent.history.save();this.flushInbox();return result.usedTool;
             }
             try { return await this.assess(source,message,interrupted); }
             catch(error) {

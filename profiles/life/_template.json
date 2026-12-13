@@ -1,0 +1,12 @@
+{
+    "name": "",
+
+    "model": {
+        "model": "gpt-6-luna",
+        "params": {
+            "reasoning": {
+                "effort": "none"
+            }
+        }
+    }
+}

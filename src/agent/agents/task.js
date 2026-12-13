@@ -58,6 +58,7 @@ export class TaskAgent {
                 for(const item of this.messageQueue?.drain()||[]) {
                     if(item.type==='cancel') this.cancelTask();
                     else history.push({role:'user',content:`[Update from ${item.source}]: ${item.message}`});
+                    if(item.type==='note') await this.agent.history?.add(item.source,item.message);
                 }
                 if(this.cancelJob||shouldInterrupt()) break;
                 const available=getToolDefinitions(this.agent);
@@ -107,6 +108,7 @@ export class TaskAgent {
                             await narrator.beforeTool(call);
                             this.agent.self_prompter?.handleUserPromptedCmd(this.source==='system'||this.source===this.agent.name,isToolAction(this.agent,call.name));
                             console.log(`[TaskAgent] Calling tool ${call.name}`,call.arguments);
+                            this.agent.observer?.toolCall(call);
                             result=asToolResult(await executeTool(this.agent,call.name,call.arguments));usedTool=true;
                         }
                     } catch(error) {result=toolResult('failed',error.message,error.code||'error');}
@@ -132,7 +134,7 @@ export class TaskAgent {
                     await this.agent.history?.add('system',`${call.name}: ${recordedContent}`);
                     if(this.cancelJob||shouldInterrupt()) break;
                     this.lastResults.push({name:call.name,...result,...(snapshot ? {text:recordedContent} : {})});this.lastResults=this.lastResults.slice(-8);
-                    if(!control) await narrator.afterTool(result,call);
+                    if(!control) {this.agent.observer?.toolResult(call,result);await narrator.afterTool(result,call);}
                     if(handoff) break;
                 }
                 await this.agent.history?.save();

@@ -28,6 +28,8 @@ export class ToolNarrator {
         this.closed=false;this.count=0;this.lastAt=now();this.queue=Promise.resolve();
         this.progress='';this.activeCall=null;this.announced=false;this.pendingText='';this.thinking=false;
         this.failures=new Map();this.reportedProblems=new Map();
+        // Observer chat: generated progress lines are shown to the observer instead of spoken.
+        this.observer=agent.observer?.on?agent.observer:null;
         this.onProgress=({user_message})=>{this.progress=playerNarration(user_message);};
         agent.bot?.on?.('action_progress',this.onProgress);
         if(this.mode==='periodic'&&interval>0) this.timer=setInterval(()=>{this.tick().catch(error=>console.warn('Narration:',error.message));},interval);
@@ -40,18 +42,26 @@ export class ToolNarrator {
         this.queue=pending.catch(()=>{});
         await pending;
     }
+    async status(text) {
+        if(!this.observer) return await this.send(text);
+        if(this.closed||!text?.trim()) return;
+        this.lastAt=this.now();this.count=0;
+        this.observer.status(text);
+    }
     async assistant(text, {hasCalls=false, question=false} = {}) {
         this.announced=false;
         this.pendingText=hasCalls?playerNarration(text):'';
         if(!hasCalls||question) return await this.send(text);
+        let spoken=false;
         if(this.mode==='all'||(this.mode==='periodic'&&this.due())) {
-            if(this.pendingText) {await this.send(this.pendingText);this.pendingText='';this.announced=true;}
+            if(this.pendingText) {await this.send(this.pendingText);this.pendingText='';this.announced=true;spoken=true;}
         }
+        if(this.observer&&!spoken) {this.observer.thought(text);this.pendingText='';}
     }
     due() {return this.count>=this.every||this.now()-this.lastAt>=this.seconds*1000;}
     async beforeTool(call) {
         this.activeCall=call;this.progress='';
-        if(this.mode==='all'&&!this.announced) await this.send(actionMessage(call));
+        if(this.mode==='all'&&!this.announced) await this.status(actionMessage(call));
         this.announced=false;
     }
     async afterTool(result, call=this.activeCall) {
@@ -62,7 +72,7 @@ export class ToolNarrator {
             const important=result.status==='blocked'||attempts>=2;
             const last=this.reportedProblems.get(key);
             if((important||(this.mode==='periodic'&&this.due()))&&(last===undefined||this.now()-last>=60000)) {
-                await this.send(problemMessage(result,call));this.reportedProblems.set(key,this.now());
+                await this.status(problemMessage(result,call));this.reportedProblems.set(key,this.now());
             }
             this.pendingText='';
             return;
@@ -72,15 +82,15 @@ export class ToolNarrator {
             this.failures.delete(failed);this.reportedProblems.delete(failed);
         }
         if(this.mode==='periodic'&&this.due()) {
-            await this.send(this.pendingText||actionMessage(call,{complete:true,result}));this.pendingText='';
+            await this.status(this.pendingText||actionMessage(call,{complete:true,result}));this.pendingText='';
         }
     }
     startThinking() {this.thinking=true;}
     endThinking() {this.thinking=false;}
     async tick() {
         if(!this.closed&&this.mode==='periodic'&&this.due()) {
-            if(this.activeCall) await this.send(this.progress||actionMessage(this.activeCall));
-            else if(this.thinking) await this.send("I'm working out the next step.");
+            if(this.activeCall) await this.status(this.progress||actionMessage(this.activeCall));
+            else if(this.thinking) await this.status("I'm working out the next step.");
         }
     }
     close() {

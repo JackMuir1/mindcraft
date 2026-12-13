@@ -32,6 +32,10 @@ rather than being baked into static rules.
 
 ## Narration
 
+Observer chat (`observer_chat`, see [life-test.md](life-test.md#observer-chat)) changes what the researcher sees:
+with it on, the generated progress lines below are display-only gray lines and are no longer spoken or sent to
+other bots, and model text that would not be spoken is shown as a thought.
+
 ```json
 {
   "tool_narration": "periodic",

@@ -16,6 +16,8 @@ import { responseFormatSchema } from './_response_format.js';
 import { narrationInstructions, narrationConfig } from '../agent/narration.js';
 import { UsageMeter } from './usage.js';
 import { fetchPerception, pushPosition, isOverworld } from '../agent/topography/service.js';
+import { lifeEnabled } from '../life/rules.js';
+import { renderLifePrompt } from '../life/prompt.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -26,7 +28,7 @@ const __dirname = path.dirname(__filename);
 // provider that reuses the unchanged start of a request from its cache can reuse all of it.
 // A request sends the blocks its template names, and no others, so a profile that leaves one out still goes
 // without it. Only where they are sent changes.
-const STATE_BLOCKS = ['$STATS', '$TOPOGRAPHY', '$INVENTORY'];
+const STATE_BLOCKS = ['$STATS', '$TOPOGRAPHY', '$INVENTORY', '$LIFE_STATE'];
 // The native tool path has always sent the stats and inventory after the conversation, whatever its
 // template names.
 const TOOL_STATE_BLOCKS = ['$STATS', '$INVENTORY'];
@@ -56,6 +58,9 @@ export class Prompter {
             for (const key of ['brain_agent', 'rp_agent', 'task_agent', 'executor_agent', 'code_agent'])
                 promptOverrides[key] = readFileSync(path.join(defaults_dir, 'tools', `${key}.xml`), 'utf8');
         }
+        // Life mode has its own system prompt unless the profile writes one.
+        if (lifeEnabled(settings) && profile.conversing === undefined)
+            promptOverrides.conversing = readFileSync(path.join(defaults_dir, 'tools', 'life_conversing.xml'), 'utf8');
         Object.assign(default_profile, promptOverrides);
         let base_fp = '';
         if (settings.base_profile.includes('survival')) {
@@ -228,6 +233,7 @@ export class Prompter {
     async replaceStrings(prompt, messages, examples=null, to_summarize=[], last_goals=null) {
         prompt = prompt.replaceAll('$NARRATION_RULES', narrationInstructions(this.profile));
         prompt = prompt.replaceAll('$NAME', this.agent.name);
+        if (prompt.includes('$LIFE_')) prompt = await renderLifePrompt(prompt, this.agent);
 
         if (prompt.includes('$STATS')) {
             let stats = await getCommand('!stats').perform(this.agent) + '\n';

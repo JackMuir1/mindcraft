@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__CHRONICLE_TITLE__</title>
+<!-- Life Test chronicle template. build.mjs replaces the two placeholders; every section below is built from the data. -->
+<style>
+:root {
+    color-scheme: light;
+    --page: #f4ecd8;
+    --plate: #fffdf7;
+    --ink: #2b2118;
+    --ink-2: #6b5a45;
+    --ink-3: #8c7a62;
+    --rule: #d9ccb0;
+    --rule-2: #c2b291;
+    --accent: #7a2e1f;
+    --grid: #ece3cf;
+    --axis: #c2b291;
+    /* Cause-of-death series, fixed order (validated on --plate). */
+    --c-max_age: #257de0;
+    --c-starvation: #f47230;
+    --c-in_game: #00b894;
+    --c-crash: #f2a600;
+    --c-run_end: #ee7fac;
+    --c-spawn_failed: #008a17;
+    --pop: #257de0;
+    --impact-high: #dc3c3d;
+    --impact-medium: #f18a59;
+    --impact-low: #9a8a70;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: var(--page); }
+body { margin: 0; color: var(--ink); font-family: var(--serif); font-size: 18px; line-height: 1.62; font-kerning: normal;
+    background: var(--page) radial-gradient(ellipse at top, rgba(255,255,255,.35), transparent 60%); }
+.page { max-width: 60rem; margin: 0 auto; padding: 0 2rem 6rem; }
+.col { max-width: 41rem; }
+@media (min-width: 72rem) { .col { margin-left: 2rem; } }
+h1, h2, h3, h4 { font-weight: normal; line-height: 1.2; }
+h2 { font-size: 2rem; margin: .2rem 0 1.4rem; }
+h3 { font-size: 1.3rem; margin: 2.2rem 0 .8rem; font-style: italic; }
+p { margin: 0 0 1rem; hyphens: auto; text-align: justify; }
+a { color: var(--accent); }
+.name { font-variant: small-caps; letter-spacing: .03em; font-weight: 600; }
+.muted { color: var(--ink-2); }
+.small { font-size: .85rem; }
+.sans { font-family: var(--sans); }
+.fleuron { text-align: center; color: var(--accent); font-size: 1.4rem; margin: 2.5rem 0; letter-spacing: 1.2rem; }
+
+/* Cover */
+.cover { min-height: min(92vh, 56rem); display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+    border-bottom: 1px solid var(--rule); margin-bottom: 3rem; padding: 4rem 0; }
+.cover .series { font-variant: small-caps; letter-spacing: .25em; color: var(--ink-2); font-size: .95rem; }
+.cover h1 { font-size: clamp(2.4rem, 6vw, 4.2rem); margin: 1.2rem 0 .6rem; max-width: 44rem; }
+.cover .subtitle { font-style: italic; font-size: 1.3rem; color: var(--ink-2); max-width: 36rem; }
+.cover .rule { width: 10rem; border: 0; border-top: 3px double var(--accent); margin: 2rem auto; }
+.cover .meta { font-family: var(--sans); font-size: .8rem; color: var(--ink-2); letter-spacing: .04em; }
+.epigraph { margin: 2.5rem auto 0; max-width: 30rem; font-style: italic; color: var(--ink); }
+.epigraph .attr { font-style: normal; font-variant: small-caps; color: var(--ink-2); margin-top: .4rem; text-align: right; }
+
+/* Contents */
+.contents { margin: 0 0 3rem; }
+.contents ol { list-style: none; padding: 0; margin: 0; }
+.contents li { display: flex; align-items: baseline; gap: .6rem; padding: .25rem 0; }
+.contents .num { width: 7.5rem; flex: none; color: var(--accent); font-variant: small-caps; }
+.contents .dots { flex: 1; border-bottom: 1px dotted var(--rule-2); transform: translateY(-.3rem); }
+.contents a { color: var(--ink); text-decoration: none; }
+.contents a:hover { color: var(--accent); }
+
+/* Chapters */
+.chapter { padding-top: 3rem; border-top: 1px solid var(--rule); margin-top: 3rem; }
+.chapter-label { font-variant: small-caps; letter-spacing: .2em; color: var(--accent); font-size: 1rem; }
+.chapter .lead::first-letter { float: left; font-size: 3.6rem; line-height: .82; padding: .32rem .5rem 0 0; color: var(--accent); }
+.span-note { font-family: var(--sans); font-size: .78rem; color: var(--ink-2); letter-spacing: .03em; margin: -.8rem 0 1.4rem; }
+.margin-note { font-size: .86rem; line-height: 1.45; color: var(--ink-2); border-top: 2px solid var(--accent); padding-top: .4rem; margin: 0 0 1.2rem; }
+.margin-note b { display: block; font-variant: small-caps; color: var(--ink); font-weight: normal; letter-spacing: .08em; }
+@media (min-width: 72rem) { .margin-note { float: right; clear: right; width: 13rem; margin-right: -16rem; } }
+
+/* Primary sources */
+.source { background: var(--plate); border-left: 3px solid var(--accent); margin: 1.6rem 0; padding: .9rem 1.2rem; box-shadow: 0 1px 0 var(--rule); }
+.source .label { font-family: var(--sans); font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.source blockquote { margin: .4rem 0; font-style: italic; font-size: 1.05rem; }
+.source .attr { text-align: right; font-variant: small-caps; color: var(--ink-2); margin: 0; }
+.source .caption { font-size: .85rem; color: var(--ink-2); margin: .3rem 0 0; text-align: left; }
+
+/* Fact box and stat tiles */
+.factbox { background: var(--plate); border: 1px solid var(--rule); padding: 1.2rem 1.4rem; margin: 1.6rem 0; }
+.factbox h4 { margin: 0 0 .8rem; font-variant: small-caps; letter-spacing: .12em; color: var(--accent); font-size: 1rem; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 1rem 1.4rem; }
+.tile .label { font-family: var(--sans); font-size: .74rem; color: var(--ink-2); }
+.tile .value { font-family: var(--sans); font-weight: 600; font-size: 1.6rem; line-height: 1.2; }
+.tile .note { font-family: var(--sans); font-size: .72rem; color: var(--ink-3); }
+
+/* Tables */
+table { border-collapse: collapse; width: 100%; font-family: var(--sans); font-size: .82rem; margin: .4rem 0 1.6rem; background: var(--plate); }
+caption { caption-side: top; text-align: left; font-family: var(--serif); font-size: .95rem; padding: 0 0 .4rem; color: var(--ink); }
+caption b { font-variant: small-caps; letter-spacing: .06em; color: var(--accent); font-weight: normal; }
+th, td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; border-bottom: 1px solid var(--rule-2); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+p.small, p.muted { text-align: left; }
+tr.dim td { color: var(--ink-3); }
+.swatch { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .4rem; vertical-align: -.05rem; }
+
+/* Figures */
+figure.chart { margin: 1.8rem 0; background: var(--plate); border: 1px solid var(--rule); padding: 1rem 1rem .6rem; position: relative; }
+figure.chart svg { display: block; width: 100%; height: auto; font-family: var(--sans); overflow: visible; }
+figure.chart figcaption { font-size: .9rem; margin-top: .6rem; color: var(--ink); }
+figure.chart figcaption b { font-variant: small-caps; letter-spacing: .06em; color: var(--accent); font-weight: normal; }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; font-family: var(--sans); font-size: .76rem; color: var(--ink-2); margin: 0 0 .6rem; }
+.legend .tick-key { display: inline-block; width: 2px; height: .8rem; background: var(--ink); margin-right: .4rem; vertical-align: -.1rem; }
+.tooltip { position: absolute; pointer-events: none; background: var(--ink); color: var(--plate); font-family: var(--sans); font-size: .76rem;
+    padding: .35rem .55rem; border-radius: 4px; white-space: nowrap; opacity: 0; transition: opacity .08s; z-index: 5; }
+details.tableview { font-family: var(--sans); font-size: .78rem; color: var(--ink-2); margin-top: .4rem; }
+details.tableview summary { cursor: pointer; }
+.axis text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+/* Lineage */
+.generation { margin: 0 0 1.2rem; }
+.generation .gen-label { font-variant: small-caps; letter-spacing: .12em; color: var(--accent); font-size: .95rem; margin-bottom: .4rem; }
+.gen-row { display: flex; flex-wrap: wrap; gap: .6rem; }
+.person { background: var(--plate); border: 1px solid var(--rule); padding: .45rem .75rem; min-width: 9rem; }
+.person .who { font-variant: small-caps; font-weight: 600; letter-spacing: .03em; }
+.person .dates { font-family: var(--sans); font-size: .72rem; color: var(--ink-2); }
+
+/* Notable moments */
+.timeline { list-style: none; padding: 0; margin: 1rem 0; border-left: 2px solid var(--rule-2); }
+.timeline li { position: relative; padding: 0 0 1.4rem 1.8rem; }
+.timeline .glyph { position: absolute; left: -.8rem; top: .05rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--plate);
+    border: 1px solid var(--rule-2); text-align: center; line-height: 1.4rem; font-size: .85rem; color: var(--accent); }
+.timeline .when { font-family: var(--sans); font-size: .74rem; color: var(--ink-2); letter-spacing: .04em; }
+.timeline .title { font-size: 1.12rem; font-style: italic; margin: .1rem 0 .3rem; }
+.timeline p { margin: 0 0 .4rem; }
+
+/* Figures of the age */
+.portrait { display: grid; grid-template-columns: 4.2rem 1fr; gap: 0 1.1rem; margin: 0 0 1.6rem; }
+.portrait .medallion { width: 4.2rem; height: 4.2rem; border-radius: 50%; border: 3px double var(--accent); background: var(--plate);
+    display: flex; align-items: center; justify-content: center; font-size: 1.9rem; color: var(--accent); }
+.portrait h4 { margin: 0; font-size: 1.25rem; }
+.portrait .epithet { font-style: italic; color: var(--ink-2); }
+.portrait .vitals { font-family: var(--sans); font-size: .75rem; color: var(--ink-2); margin: .1rem 0 .5rem; }
+.portrait .memory { font-size: .88rem; color: var(--ink-2); border-left: 2px solid var(--rule-2); padding-left: .7rem; margin: .4rem 0 0; font-style: italic; text-align: left; }
+
+/* Lessons */
+.finding { background: var(--plate); border: 1px solid var(--rule); padding: 1rem 1.2rem; margin: 0 0 1.2rem; }
+.finding h4 { margin: 0 0 .5rem; font-size: 1.15rem; }
+.finding .chip { font-family: var(--sans); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); display: inline-flex; align-items: center; gap: .35rem; }
+.finding .chip i { width: .6rem; height: .6rem; border-radius: 2px; display: inline-block; }
+.finding .part { font-variant: small-caps; letter-spacing: .08em; color: var(--accent); }
+.finding p { text-align: left; margin: 0 0 .5rem; }
+.finding .refs { font-family: var(--sans); font-size: .75rem; color: var(--ink-2); }
+.obs-sev { font-family: var(--sans); font-size: .7rem; text-transform: uppercase; letter-spacing: .06em; }
+
+/* Correspondence archive */
+.letters { list-style: none; padding: 0; margin: 0; }
+.letters li { padding: .5rem 0; border-bottom: 1px solid var(--grid); display: grid; grid-template-columns: 7.6rem 1fr; gap: .8rem; }
+.letters .hdr { font-family: var(--sans); font-size: .74rem; color: var(--ink-2); line-height: 1.4; }
+.letters .hdr b { color: var(--accent); font-weight: 600; }
+.letters .body { font-size: .95rem; }
+.letters li.dim .body { color: var(--ink-3); font-style: italic; }
+.tag { font-family: var(--sans); font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; border: 1px solid var(--rule-2); border-radius: 3px; padding: 0 .3rem; color: var(--ink-2); margin-left: .3rem; font-style: normal; }
+:target { scroll-margin-top: 1rem; }
+.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: #f6e3b4; } to { background: transparent; } }
+.nodata { font-family: var(--sans); padding: 4rem 2rem; text-align: center; color: var(--ink-2); }
+
+@media print {
+    body { background: #fff; font-size: 11pt; }
+    .page { max-width: none; padding: 0; }
+    .cover { min-height: auto; page-break-after: always; }
+    .chapter { break-before: page; border-top: 0; }
+    .tooltip, details.tableview summary { display: none; }
+    figure.chart, .finding, .source, .portrait { break-inside: avoid; }
+    .margin-note { float: none; width: auto; margin-right: 0; }
+}
+</style>
+</head>
+<body>
+<div class="page" id="root"><p class="nodata">Building the chronicle…</p></div>
+
+<script id="chronicle-data" type="application/json">__CHRONICLE_DATA__</script>
+<script>
+(() => {
+'use strict';
+const root = document.getElementById('root');
+let data;
+try { data = JSON.parse(document.getElementById('chronicle-data').textContent); }
+catch { root.innerHTML = '<p class="nodata">No chronicle data is embedded in this page. Run build.mjs to fill the template.</p>'; return; }
+const F = data.facts, N = data.narrative;
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+// --- helpers (all text goes through textContent) ---
+const el = (tag, attrs = {}, ...kids) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) if (v != null && v !== false) k === 'class' ? node.className = v : node.setAttribute(k, v);
+    for (const kid of kids.flat()) if (kid != null && kid !== false) node.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    return node;
+};
+const svg = (tag, attrs = {}) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+const roman = n => { const r = [[1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],[100,'C'],[90,'XC'],[50,'L'],[40,'XL'],[10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I']]; let s = ''; for (const [v, c] of r) while (n >= v) { s += c; n -= v; } return s; };
+const secs = v => v == null ? '—' : `${Math.round(v * 10) / 10} s`;
+const num = v => v == null ? '—' : Number(v).toLocaleString('en-US');
+const pct = v => v == null ? '—' : `${v}%`;
+const causeLabel = c => ({ max_age: 'Old age (max age)', starvation: 'Starvation', in_game: 'Died in the world', crash: 'Process ended (crash)', run_end: 'Alive at the end', spawn_failed: 'Never spawned' })[c] || (c ? String(c) : 'Unknown');
+const causeShort = c => ({ max_age: 'Max age', starvation: 'Starvation', in_game: 'In world', crash: 'Crash', run_end: 'Run end', spawn_failed: 'Spawn failed' })[c] || (c ? String(c) : 'Unknown');
+const causeColor = c => `var(--c-${['max_age','starvation','in_game','crash','run_end','spawn_failed'].includes(c) ? c : 'crash'})`;
+const msgById = new Map((F.messages || []).map(m => [m.id, m]));
+const agentByName = new Map((F.agents || []).map(a => [a.name, a]));
+
+// Agent names in prose are set in small caps.
+const names = [...agentByName.keys()].sort((a, b) => b.length - a.length).map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+const nameRe = names.length ? new RegExp(`\\b(${names.join('|')})\\b`, 'g') : null;
+const prose = (text, cls) => {
+    const p = el('p', { class: cls });
+    const s = String(text ?? '');
+    if (!nameRe) { p.textContent = s; return p; }
+    let last = 0;
+    for (const m of s.matchAll(nameRe)) { p.append(s.slice(last, m.index), el('span', { class: 'name' }, m[0])); last = m.index + m[0].length; }
+    p.append(s.slice(last));
+    return p;
+};
+const paragraphs = (list, leadFirst = false) => (list || []).map((t, i) => prose(t, leadFirst && i === 0 ? 'lead' : null));
+const sourceBox = (id, caption) => {
+    const m = msgById.get(id);
+    if (!m) return null;
+    return el('figure', { class: 'source' },
+        el('div', { class: 'label' }, `Primary source · ${m.id} · t = ${secs(m.t)}`),
+        el('blockquote', {}, `“${m.text}”`),
+        el('p', { class: 'attr' }, `— ${m.from}, to ${m.to}`),
+        caption ? el('p', { class: 'caption' }, caption) : null);
+};
+const flash = id => { const t = document.getElementById(id); if (t) { t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash'); } };
+const sections = [];
+const chapter = (id, label, title, ...body) => {
+    sections.push({ id, label, title });
+    return el('section', { class: 'chapter col', id }, el('div', { class: 'chapter-label' }, label), el('h2', {}, title), ...body);
+};
+const table = (caption, head, rows, numeric = []) => el('table', {},
+    el('caption', {}, ...caption),
+    el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { class: numeric.includes(i) ? 'num' : null }, h)))),
+    el('tbody', {}, rows.map(r => el('tr', { class: r.dim ? 'dim' : null }, (r.cells || r).map((c, i) => el('td', { class: numeric.includes(i) ? 'num' : null }, c))))));
+const tableview = (...kids) => el('details', { class: 'tableview' }, el('summary', {}, 'Table view'), ...kids);
+const tooltipFor = fig => { const t = el('div', { class: 'tooltip', role: 'status' }); fig.append(t); return t; };
+const showTip = (tip, fig, evt, text) => {
+    tip.textContent = text; tip.style.opacity = 1;
+    const box = fig.getBoundingClientRect();
+    const x = Math.min(evt.clientX - box.left + 12, box.width - tip.offsetWidth - 6);
+    tip.style.left = `${Math.max(6, x)}px`; tip.style.top = `${evt.clientY - box.top - tip.offsetHeight - 10}px`;
+};
+const niceStep = (span, target) => { const raw = span / target; const p = 10 ** Math.floor(Math.log10(raw || 1)); return [1, 2, 5, 10].map(m => m * p).find(s => s >= raw) || p * 10; };
+
+// --- Figure 1: population over time (one series: no legend) ---
+function populationFigure() {
+    const tl = (F.timeline || []).filter(p => Number.isFinite(p.run_s));
+    if (!tl.length) return null;
+    const W = 680, H = 230, m = { l: 34, r: 54, t: 14, b: 30 };
+    const end = Math.max(F.stats.duration_s || 0, ...tl.map(p => p.run_s));
+    const yMax = Math.max(1, F.stats.population_cap || 0, ...tl.map(p => p.population));
+    const x = v => m.l + (v / (end || 1)) * (W - m.l - m.r), y = v => H - m.b - (v / yMax) * (H - m.t - m.b);
+    const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Population over the run' });
+    const axis = svg('g', { class: 'axis' });
+    const yStep = yMax > 8 ? niceStep(yMax, 5) : 1;
+    for (let v = 0; v <= yMax; v += yStep) {
+        axis.append(svg('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v === 0 ? 'var(--axis)' : 'var(--grid)', 'stroke-width': 1 }));
+        const t = svg('text', { x: m.l - 8, y: y(v) + 4, 'text-anchor': 'end' }); t.textContent = v; axis.append(t);
+    }
+    const xStep = niceStep(end, 6);
+    for (let v = 0; v <= end + 1e-9; v += xStep) { const t = svg('text', { x: x(v), y: H - m.b + 18, 'text-anchor': 'middle' }); t.textContent = `${v} s`; axis.append(t); }
+    s.append(axis);
+    let d = `M${x(tl[0].run_s)},${y(tl[0].population)}`;
+    for (let i = 1; i < tl.length; i++) d += ` H${x(tl[i].run_s)} V${y(tl[i].population)}`;
+    d += ` H${x(end)}`;
+    s.append(svg('path', { d: `${d} V${y(0)} H${x(tl[0].run_s)} Z`, fill: 'var(--pop)', 'fill-opacity': .1 }));
+    s.append(svg('path', { d, fill: 'none', stroke: 'var(--pop)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    if (F.stats.population_cap) {
+        s.append(svg('line', { x1: m.l, x2: W - m.r, y1: y(F.stats.population_cap), y2: y(F.stats.population_cap), stroke: 'var(--ink-3)', 'stroke-width': 1 }));
+        const t = svg('text', { x: W - m.r + 6, y: y(F.stats.population_cap) + 4, fill: 'var(--ink-2)', 'font-size': 11 }); t.textContent = `cap ${F.stats.population_cap}`; s.append(t);
+    }
+    const last = tl.at(-1);
+    const endLabel = svg('text', { x: W - m.r + 6, y: y(last.population) + (last.population === F.stats.population_cap ? 16 : 4), fill: 'var(--ink)', 'font-size': 11 });
+    endLabel.textContent = `${last.population} at end`; s.append(endLabel);
+    const cross = svg('line', { y1: m.t, y2: H - m.b, stroke: 'var(--ink-3)', 'stroke-width': 1, opacity: 0 });
+    const dot = svg('circle', { r: 4, fill: 'var(--pop)', stroke: 'var(--plate)', 'stroke-width': 2, opacity: 0 });
+    const hit = svg('rect', { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: 'transparent' });
+    s.append(cross, dot, hit);
+    const fig = el('figure', { class: 'chart' }, s);
+    const tip = tooltipFor(fig);
+    hit.addEventListener('pointermove', evt => {
+        const pt = new DOMPoint(evt.clientX, evt.clientY).matrixTransform(s.getScreenCTM().inverse());
+        const t = Math.max(0, Math.min(end, (pt.x - m.l) / (W - m.l - m.r) * end));
+        const at = [...tl].reverse().find(p => p.run_s <= t) || tl[0];
+        cross.setAttribute('x1', x(t)); cross.setAttribute('x2', x(t)); cross.setAttribute('opacity', 1);
+        dot.setAttribute('cx', x(t)); dot.setAttribute('cy', y(at.population)); dot.setAttribute('opacity', 1);
+        showTip(tip, fig, evt, `t = ${Math.round(t)} s · population ${at.population}`);
+    });
+    hit.addEventListener('pointerleave', () => { tip.style.opacity = 0; cross.setAttribute('opacity', 0); dot.setAttribute('opacity', 0); });
+    const dedup = tl.filter((p, i) => i === tl.length - 1 || tl[i + 1].run_s !== p.run_s);
+    fig.append(el('figcaption', {}, el('b', {}, 'Figure 1. '), 'The population over the course of the run, counting agents alive or being born.'),
+        tableview(table([el('b', {}, 'Population'), ' at each change'], ['Time', 'Population'], dedup.map(p => [secs(p.run_s), p.population]), [0, 1])));
+    return fig;
+}
+
+// --- Figure 2: lifelines, coloured by cause, with the hidden maximum age as a tick ---
+function lifelinesFigure() {
+    const agents = (F.agents || []).filter(a => a.born_s != null);
+    if (!agents.length) return null;
+    const end = Math.max(F.stats.duration_s || 0, ...agents.map(a => a.born_s + (a.max_age || 0)), ...agents.map(a => a.died_s || 0));
+    const row = 30, bar = 14, W = 680, m = { l: 82, r: 52, t: 6, b: 30 };
+    const H = m.t + m.b + row * agents.length;
+    const x = v => m.l + (v / (end || 1)) * (W - m.l - m.r);
+    const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Lifelines of every agent' });
+    const axis = svg('g', { class: 'axis' });
+    const step = niceStep(end, 6);
+    for (let v = 0; v <= end + 1e-9; v += step) {
+        axis.append(svg('line', { x1: x(v), x2: x(v), y1: m.t, y2: H - m.b, stroke: 'var(--grid)', 'stroke-width': 1 }));
+        const t = svg('text', { x: x(v), y: H - m.b + 18, 'text-anchor': 'middle' }); t.textContent = `${v} s`; axis.append(t);
+    }
+    s.append(axis);
+    const fig = el('figure', { class: 'chart' });
+    const causes = [...new Set(agents.map(a => a.cause || 'run_end'))];
+    fig.append(el('div', { class: 'legend' }, causes.map(c => el('span', {}, el('span', { class: 'swatch', style: `background:${causeColor(c)}` }), causeLabel(c))),
+        el('span', {}, el('span', { class: 'tick-key' }), 'Hidden maximum age')));
+    const tip = tooltipFor(fig);
+    agents.forEach((a, i) => {
+        const cy = m.t + row * i + row / 2;
+        const died = a.died_s ?? F.stats.duration_s;
+        const label = svg('text', { x: m.l - 10, y: cy + 4, 'text-anchor': 'end', fill: 'var(--ink)', 'font-size': 12 }); label.textContent = a.name;
+        const x0 = x(a.born_s), x1 = Math.max(x(died), x0 + 2);
+        const rect = svg('rect', { x: x0, y: cy - bar / 2, width: x1 - x0, height: bar, rx: 4, fill: causeColor(a.cause) });
+        s.append(label, rect);
+        if (a.max_age) s.append(svg('line', { x1: x(a.born_s + a.max_age), x2: x(a.born_s + a.max_age), y1: cy - bar / 2 - 4, y2: cy + bar / 2 + 4, stroke: 'var(--ink)', 'stroke-width': 2 }));
+        const tickX = a.max_age ? x(a.born_s + a.max_age) : -Infinity;
+        // The value sits at the bar end, or past the tick when the tick is just beyond it.
+        const v = svg('text', { x: (tickX > x1 && tickX - x1 < 48 ? tickX : x1) + 6, y: cy + 4, fill: 'var(--ink-2)', 'font-size': 11 }); v.textContent = secs(a.lifespan_s); s.append(v);
+        const hit = svg('rect', { x: 0, y: cy - row / 2, width: W, height: row, fill: 'transparent' });
+        hit.addEventListener('pointermove', evt => showTip(tip, fig, evt, `${a.name} · born ${secs(a.born_s)} · died ${secs(a.died_s)} · lived ${secs(a.lifespan_s)} of ${secs(a.max_age)} · ${causeLabel(a.cause)}`));
+        hit.addEventListener('pointerleave', () => { tip.style.opacity = 0; });
+        s.append(hit);
+    });
+    fig.append(s, el('figcaption', {}, el('b', {}, 'Figure 2. '), 'Lifelines on the run clock: each bar runs from birth to death and is coloured by the cause of death; the dark tick marks the hidden maximum age each agent was given at birth.'),
+        tableview(el('p', {}, 'The values are listed in Table 2, the Register of Lives.')));
+    return fig;
+}
+
+// --- Cover and contents ---
+const cover = el('header', { class: 'cover' },
+    el('div', { class: 'series' }, 'A History of the Life Test'),
+    el('h1', {}, N.title),
+    N.subtitle ? el('div', { class: 'subtitle' }, N.subtitle) : null,
+    el('hr', { class: 'rule' }),
+    el('div', { class: 'meta' }, `Run ${F.run.id} · seed ${F.run.seed ?? '—'} · ${F.run.started_at ? new Date(F.run.started_at).toUTCString() : 'date unknown'} · ${secs(F.stats.duration_s)} of recorded time`));
+if (N.epigraph?.message && msgById.has(N.epigraph.message)) {
+    const m = msgById.get(N.epigraph.message);
+    cover.append(el('div', { class: 'epigraph' }, `“${m.text}”`, el('div', { class: 'attr' }, `— ${m.from}, to ${m.to}, at ${secs(m.t)}`)));
+}
+const contents = el('nav', { class: 'contents col' }, el('h3', {}, 'Contents'));
+const parts = [];
+
+// --- Preface ---
+if (N.preface?.length) parts.push(chapter('preface', 'Preface', 'To the Reader', ...paragraphs(N.preface, true)));
+
+// --- Chapter I: the conditions of the world ---
+const LABELS = {
+    time_scale: ['Pace of time', 'Real seconds per life-second'], max_age_range: ['Span of life', 'Hidden maximum age, drawn at birth (s)'],
+    starvation_seconds: ['Starvation window', 'Seconds an agent may go without eating'], min_reproduce_age: ['Age of majority', 'Minimum age of both parents (s)'],
+    max_reproductions: ['Children per life', 'Completed handshakes allowed per agent'], population_cap: ['Population cap', 'Living agents at most; births refused beyond it'],
+    handshake_timeout: ['Handshake timeout', 'Seconds from proposal to confirmation'], run_max_seconds: ['Length of the era', 'Longest the run may last (s)'],
+    seed: ['Seed setting', 'null: a seed is drawn and recorded'], start_food: ['Provisions at birth', 'Items given to each agent at spawn'],
+};
+const fmt = v => Array.isArray(v) ? v.join(' – ') : v && typeof v === 'object' ? Object.entries(v).map(([k, n]) => `${n} × ${k}`).join(', ') : v == null ? 'null' : String(v);
+const settingsRows = Object.entries(F.settings || {}).map(([k, v]) => [LABELS[k]?.[0] || k, fmt(v), LABELS[k]?.[1] || '']);
+const models = [...new Set((F.agents || []).map(a => a.model).filter(Boolean))];
+parts.push(chapter('conditions', `Chapter ${roman(1)}`, 'The Conditions of the World',
+    el('aside', { class: 'margin-note' }, el('b', {}, 'At the founding'), `${F.stats.founders} founders entered the world; ${F.stats.births} more were born to them.`),
+    prose(`Every life in this history was governed by the same laws, fixed before the first agent opened its eyes. They are set out below as the run recorded them, so that the reader may judge the deeds that follow against the conditions under which they were done.`, 'lead'),
+    table([el('b', {}, 'Table 1. '), 'The laws of life in force during the run'], ['Law', 'Value', 'Meaning'], settingsRows),
+    table([el('b', {}, 'Table 1a. '), 'The population and the minds that animated it'], ['Agent', 'Generation', 'Parents', 'Model'],
+        (F.agents || []).map(a => [a.name, a.generation ?? '—', a.parents?.join(' & ') || 'Founder', a.model || '—'])),
+    models.length ? el('p', { class: 'small muted' }, `Initial profiles: ${(F.run.profiles || []).join(', ') || '—'}.`) : null));
+
+// --- Chapter II: the record in numbers ---
+const S = F.stats;
+const tile = (label, value, note) => el('div', { class: 'tile' }, el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), note ? el('div', { class: 'note' }, note) : null);
+const lineage = () => {
+    const gens = [...new Set((F.agents || []).map(a => a.generation ?? 0))].sort((a, b) => a - b);
+    return el('div', {}, gens.map(g => el('div', { class: 'generation' },
+        el('div', { class: 'gen-label' }, g === 0 ? 'Generation 0 · the founders' : `Generation ${g}`),
+        el('div', { class: 'gen-row' }, (F.agents || []).filter(a => (a.generation ?? 0) === g).map(a => el('div', { class: 'person' },
+            el('div', { class: 'who' }, a.name),
+            el('div', { class: 'dates' }, `${secs(a.born_s)} – ${secs(a.died_s)}${a.parents?.length ? ` · of ${a.parents.join(' & ')}` : ''}`),
+            el('div', { class: 'dates' }, `${causeShort(a.cause)}${a.children?.length ? ` · children: ${a.children.join(', ')}` : ''}`)))))));
+};
+parts.push(chapter('record', `Chapter ${roman(2)}`, 'The Record in Numbers',
+    prose(`The chronicler's first duty is to the record. The figures in this chapter were computed directly from the run's logs; where the logs disagree with one another, the disagreement is noted in the Lessons for Future Generations.`, 'lead'),
+    el('div', { class: 'factbox' }, el('h4', {}, 'The era at a glance'), el('div', { class: 'tiles' },
+        tile('Recorded time', secs(S.duration_s), String(S.end_reason).replaceAll('_', ' ')),
+        tile('Lives lived', num(S.agents_total), `${S.founders} founders, ${S.births} born`),
+        tile('Generations', num(S.generations)),
+        tile('Peak population', `${num(S.population_peak)} / ${num(S.population_cap)}`, `at the cap for ${secs(S.time_at_cap_s)}`),
+        tile('Mean lifespan', secs(S.lifespan.mean), `median ${secs(S.lifespan.median)}`),
+        tile('Of max age used', pct(S.max_age_used_pct), 'mean lifespan ÷ hidden max'),
+        tile('Handshakes', `${num(S.handshakes.reproductions)} of ${num(S.handshakes.proposals)}`, `${pct(S.handshakes.success_rate_pct)} ended in a birth`),
+        tile('Messages', num(S.messages.total), `${num(S.messages.refusals)} refusals`),
+        tile('Meals eaten', num(S.meals_eaten), `${num(S.meals_detected)} detected by the timer`),
+        tile('Model calls', num(S.model_calls), `${num(S.tokens)} tokens`))),
+    populationFigure(),
+    lifelinesFigure(),
+    table([el('b', {}, 'Table 2. '), 'The Register of Lives'], ['Agent', 'Gen.', 'Born', 'Died', 'Lived', 'Max age', 'Cause', 'Children', 'Meals', 'Sent', 'Calls'],
+        (F.agents || []).map(a => [a.name, a.generation ?? '—', secs(a.born_s), secs(a.died_s), secs(a.lifespan_s), secs(a.max_age),
+            el('span', { class: 'nowrap' }, el('span', { class: 'swatch', style: `background:${causeColor(a.cause)}` }), causeShort(a.cause)),
+            a.children?.join(', ') || '—', a.meals_eaten ?? '—', S.messages.by_agent?.[a.name]?.sent ?? 0, a.model_calls ?? '—']), [1, 2, 3, 4, 5, 8, 9, 10]),
+    el('h3', {}, 'The family record'), lineage(),
+    table([el('b', {}, 'Table 3. '), 'Causes of the end of life'], ['Cause', 'Agents'], Object.entries(S.causes || {}).map(([c, n]) => [causeLabel(c), n]), [1]),
+    table([el('b', {}, 'Table 4. '), 'The reproduction handshakes'], ['Step', 'Count'],
+        [['Proposals', S.handshakes.proposals], ['Acceptances', S.handshakes.accepted], ['Births', S.handshakes.reproductions],
+            ...Object.entries(S.handshakes.failures || {}).map(([r, n]) => [`Failed: ${r.replaceAll('_', ' ')}`, n])], [1])));
+
+// --- Narrative chapters ---
+(N.chapters || []).forEach((c, i) => {
+    const body = [];
+    const sources = (c.sources || []).filter(id => msgById.has(id));
+    if (c.from_s != null || c.to_s != null) body.push(el('div', { class: 'span-note' }, `From ${secs(c.from_s)} to ${secs(c.to_s)}`));
+    if (c.margin) body.push(el('aside', { class: 'margin-note' }, el('b', {}, 'In the margin'), c.margin));
+    // Primary sources are set between paragraphs, evenly through the chapter.
+    const paras = paragraphs(c.paragraphs, true);
+    const every = Math.max(1, Math.ceil(paras.length / (sources.length + 1)));
+    let next = 0;
+    paras.forEach((p, j) => { body.push(p); if ((j + 1) % every === 0 && next < sources.length) body.push(sourceBox(sources[next++])); });
+    while (next < sources.length) body.push(sourceBox(sources[next++]));
+    parts.push(chapter(`chapter-${i + 3}`, `Chapter ${roman(i + 3)}`, c.title, ...body));
+});
+
+// --- Notable moments ---
+const GLYPH = { birth: '✶', death: '†', alliance: '⚭', rivalry: '⚔', rejection: '✕', failure: '!', first: '★', turning_point: '◆' };
+if (N.notable_moments?.length) parts.push(chapter('moments', 'Notable Moments', 'Moments That Shaped the Era',
+    el('ol', { class: 'timeline' }, [...N.notable_moments].sort((a, b) => a.t - b.t).map(mo => el('li', {},
+        el('span', { class: 'glyph', title: mo.kind || '' }, GLYPH[mo.kind] || '◆'),
+        el('div', { class: 'when' }, `t = ${secs(mo.t)}${mo.kind ? ` · ${mo.kind.replaceAll('_', ' ')}` : ''}`),
+        el('div', { class: 'title' }, mo.title),
+        prose(mo.text),
+        mo.source && msgById.has(mo.source) ? sourceBox(mo.source) : null)))));
+
+// --- Figures of the age ---
+if (N.figures?.length) parts.push(chapter('figures', 'Biographies', 'Figures of the Age',
+    ...N.figures.filter(f => agentByName.has(f.name)).map(f => {
+        const a = agentByName.get(f.name);
+        return el('div', { class: 'portrait' },
+            el('div', { class: 'medallion' }, f.name[0]),
+            el('div', {},
+                el('h4', {}, el('span', { class: 'name' }, f.name), f.epithet ? el('span', { class: 'epithet' }, `, ${f.epithet}`) : null),
+                el('div', { class: 'vitals' }, `Generation ${a.generation ?? 0} · ${a.parents?.length ? `child of ${a.parents.join(' & ')}` : 'founder'} · lived ${secs(a.lifespan_s)} (${secs(a.born_s)} – ${secs(a.died_s)}) · ${causeLabel(a.cause)}`),
+                prose(f.portrait),
+                a.memory ? el('p', { class: 'memory' }, `In its own last words to memory: “${a.memory}”`) : null));
+    })));
+
+// --- Lessons for future generations ---
+const IMPACT = { high: 'High impact', medium: 'Medium impact', low: 'Low impact' };
+const obsLink = id => { const a = el('a', { href: `#obs-${id}` }, id); a.addEventListener('click', () => flash(`obs-${id}`)); return a; };
+const lessons = [];
+if (N.analysis?.overview) lessons.push(prose(N.analysis.overview, 'lead'));
+for (const f of N.analysis?.findings || []) lessons.push(el('div', { class: 'finding' },
+    el('div', { class: 'chip' }, el('i', { style: `background:var(--impact-${f.impact})` }), IMPACT[f.impact] || f.impact),
+    el('h4', {}, f.title),
+    el('p', {}, el('span', { class: 'part' }, 'Evidence. '), f.evidence),
+    el('p', {}, el('span', { class: 'part' }, 'Recommendation. '), f.recommendation),
+    f.observations?.length ? el('div', { class: 'refs' }, 'Observations: ', f.observations.flatMap((id, i) => i ? [', ', obsLink(id)] : [obsLink(id)])) : null));
+lessons.push(table([el('b', {}, 'Table 5. '), 'Automated observations drawn from the logs'], ['Id', 'Severity', 'Observation'],
+    (F.observations || []).map(o => [o.id, el('span', { class: 'obs-sev' }, o.severity), el('span', {}, el('b', {}, o.title), '. ', o.detail)])));
+parts.push(chapter('lessons', 'Analysis', 'Lessons for Future Generations', ...lessons));
+
+// --- Epilogue ---
+if (N.epilogue?.length) parts.push(chapter('epilogue', 'Epilogue', 'After the Last Light', ...paragraphs(N.epilogue, true)));
+
+// --- Appendices ---
+parts.push(chapter('appendix-a', 'Appendix A', 'Chronology',
+    table([el('b', {}, 'Table A. '), 'Key events of the run'], ['Time', 'Event'], (F.chronology || []).map(e => [secs(e.t), e.text]), [0])));
+parts.push(chapter('appendix-b', 'Appendix B', 'The Correspondence',
+    el('p', { class: 'muted small' }, `Every message the agents exchanged through the MindServer, verbatim${F.messages_truncated ? ' (the first ' + F.messages.length + ' only)' : ''}. Automatic refusals and bare commands are dimmed.`),
+    el('ol', { class: 'letters' }, (F.messages || []).map(m => el('li', { id: m.id, class: m.refusal || m.command_only ? 'dim' : null },
+        el('div', { class: 'hdr' }, el('b', {}, m.id), ` · ${secs(m.t)}`, el('br'), `${m.from} → ${m.to}`),
+        el('div', { class: 'body' }, m.text, m.refusal ? el('span', { class: 'tag' }, 'refusal') : null, m.command_only ? el('span', { class: 'tag' }, 'command') : null,
+            m.delivered === false ? el('span', { class: 'tag' }, 'undelivered') : null))))));
+parts.push(chapter('appendix-c', 'Appendix C', 'Sources and Method',
+    prose(`This chronicle was compiled from the run folder ${F.run.folder}. Files consulted: ${(F.run.files || []).join(', ')}. ${F.run.summary_missing ? 'No summary.json was written for this run, so its statistics were rebuilt from events.jsonl. ' : ''}All figures, tables, the chronology and the correspondence were computed by extract.mjs; the narrative chapters, notable moments, biographies and lessons were written by a language model from a digest of those records. Every quotation set as a primary source is reproduced verbatim from events.jsonl and is cited by its message number.`),
+    el('p', { class: 'small muted' }, `Generated ${data.generated_at}.`)));
+
+// Table of contents, then the page.
+contents.append(el('ol', {}, sections.map(sct => el('li', {}, el('span', { class: 'num' }, sct.label.replace(/^Chapter /, '')), el('a', { href: `#${sct.id}` }, sct.title), el('span', { class: 'dots' })))));
+root.replaceChildren(cover, contents, ...parts.filter(Boolean), el('div', { class: 'fleuron col' }, '❦ ❦ ❦'));
+document.title = `${N.title} · Life Test ${F.run.id}`;
+for (const a of document.querySelectorAll('a[href^="#M"]')) a.addEventListener('click', () => flash(a.getAttribute('href').slice(1)));
+window.addEventListener('beforeprint', () => document.querySelectorAll('details').forEach(d => { d.open = true; }));
+})();
+</script>
+</body>
+</html>

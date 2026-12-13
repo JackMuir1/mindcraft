@@ -6,13 +6,30 @@ const init_agent_path = fileURLToPath(new URL('./init_agent.js', import.meta.url
 // How long a process asked to stop has to exit before it is killed. A hung one may never handle the SIGINT.
 const STOP_GRACE_MS = 5000;
 
+/** Forwards a child stream to the parent's, with each line prefixed by the agent name. */
+export function prefixLines(source, target, prefix) {
+    let partial = '';
+    source.setEncoding?.('utf8');
+    source.on('data', chunk => {
+        const lines = (partial + chunk).split('\n');
+        partial = lines.pop();
+        if (lines.length) target.write(lines.map(line => `${prefix}${line}\n`).join(''));
+    });
+    source.on('end', () => { if (partial) target.write(`${prefix}${partial}\n`); partial = ''; });
+}
+
 export class AgentProcess {
-    constructor(name, port, process_token) {
+    constructor(name, port, process_token, { restart = 'default', onExit = null, prefixOutput = false } = {}) {
         this.name = name;
         this.port = port;
         this.process_token = process_token;
         this.stop_grace_ms = STOP_GRACE_MS;
         this.restartRequested = false;
+        // 'never': a life agent; its first exit is its end (no restart, no run-ending exit code).
+        this.restart = restart === 'never' ? 'never' : 'default';
+        this.onExit = onExit;
+        // Pipe the child's output through this process, each line prefixed [name] (life mode's output.log).
+        this.prefixOutput = prefixOutput;
     }
 
     start(load_memory=false, init_message=null, count_id=0) {
@@ -33,10 +50,13 @@ export class AgentProcess {
         const agentEnv = { ...process.env, MINDCRAFT_AGENT_TOKEN: this.process_token };
         delete agentEnv.MINDCRAFT_CONTROL_TOKEN;
         const agentProcess = spawn(process.execPath, args, {
-            stdio: 'inherit',
-            stderr: 'inherit',
+            stdio: this.prefixOutput ? ['inherit', 'pipe', 'pipe'] : 'inherit',
             env: agentEnv,
         });
+        if (this.prefixOutput) {
+            prefixLines(agentProcess.stdout, process.stdout, `[${this.name}] `);
+            prefixLines(agentProcess.stderr, process.stderr, `[${this.name}] `);
+        }
 
         let last_restart = Date.now();
         agentProcess.on('exit', (code, signal) => {
@@ -44,6 +64,12 @@ export class AgentProcess {
             this.running = false;
             logoutAgent(this.name);
 
+            if (this.restart === 'never') {
+                this.restartRequested = false;
+                try { this.onExit?.(code, signal); }
+                catch (error) { console.error(`Exit handler for ${this.name} failed:`, error); }
+                return;
+            }
             if (this.restartRequested) {
                 this.restartRequested = false;
                 console.log(`Stopped agent ${this.name}. Now restarting.`);
@@ -104,6 +130,10 @@ export class AgentProcess {
     }
 
     forceRestart() {
+        if (this.restart === 'never') {
+            console.warn(`Agent ${this.name} is never restarted (life mode).`);
+            return;
+        }
         // Not process.killed: it is set once a signal is sent, and a process asked to stop may still be running.
         if (this.running && this.process) {
             console.log(`Agent process for ${this.name} is still running. Attempting to force restart.`);

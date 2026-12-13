@@ -56,6 +56,10 @@ const settings = {
     "tool_narration": "periodic",
     "tool_narration_every": 3,
     "tool_narration_max_silence_seconds": 30,
+    // Observer chat for the researcher (gray /tellraw lines, needs cheats): "off", "speech" (every bot-to-bot message),
+    // "reasoning" (+ model text next to tool calls), "full" (+ tool calls and failures). "auto": full in life mode, else off.
+    // Under observer chat, generic progress narration is display-only and is no longer sent to other bots.
+    "observer_chat": "auto",
 
     // Brain checks active work at this interval; it does not poll when idle. 0 disables timed checks.
     "brain_check_in_seconds": 60,
@@ -151,6 +155,7 @@ const settings = {
     "chat_bot_messages": true, // publicly chat messages to other bots
 
     "spawn_timeout": 30, // num seconds allowed for the bot to spawn before throwing error. Increase when spawning takes a while.
+    "smoke_test_seconds": 0, // bounded verification run: agents exit this many seconds after login (max 60, 0 = off). Use `node main.js --smoke`.
     "block_place_delay": 0, // delay between placing blocks (ms) if using newAction. helps avoid bot being kicked by anti-cheat mechanisms on servers.
 
     // Optional Cartography map service (https://github.com/milkucha/cartography-service).
@@ -172,6 +177,25 @@ const settings = {
     "topography_perception_timeout_ms": 1500,
 
     "log_all_prompts": false, // log ALL prompts to file
+
+    // Life Test experiment (docs/life-test.md). Off by default; `node main.js --life` turns it on.
+    // Durations are life-seconds; real seconds = life-seconds x life_time_scale. Needs datapacks/life_test.
+    "life_enabled": false,
+    "life_profiles": ["./profiles/life/adam.json", "./profiles/life/eve.json", "./profiles/life/alex.json", "./profiles/life/steve.json"],
+    "life_child_template": "./profiles/life/_template.json",
+    "life_base_profile": "survival", // base profile for every life agent
+    "life_time_scale": 1.0,
+    "life_max_age_range": [150, 210], // hidden max age, drawn uniformly at birth
+    "life_starvation_seconds": 90, // die if nothing is eaten within this window; each meal resets it
+    "life_min_reproduce_age": 30,
+    "life_max_reproductions": 1, // completed handshakes per life
+    "life_population_cap": 6, // births are refused at this many living agents
+    "life_handshake_timeout": 30, // propose -> accept -> confirm must finish within this
+    "life_run_max_seconds": 1800, // the run also ends when nobody is alive
+    "life_seed": null, // RNG seed for max ages; null picks one and records it
+    "life_start_food": { "bread": 5 }, // given to every agent at spawn
+    "life_auto_eat": false, // false: agents must eat deliberately (!consume)
+    "life_exit_on_end": true, // stop the MindServer after summary.json is written
 };
 
 export default settings;

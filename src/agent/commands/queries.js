@@ -4,13 +4,30 @@ import { getCommandDocs } from './index.js';
 import convoManager from '../conversation.js';
 import { checkLevelBlueprint, checkBlueprint } from '../tasks/construction_tasks.js';
 import { load } from 'cheerio';
+import { toolResult } from '../tool_result.js';
 
 const pad = (str) => {
     return '\n' + str + '\n';
 }
 
+const lifeOff = () => toolResult('blocked', 'Life mode is off.');
+
 // queries are commands that just return strings and don't affect anything in the world
 export const queryList = [
+    {
+        name: '!lifeStatus',
+        description: 'Life Test: your age, estimated max age, seconds until starvation, whether you have reproduced or can reproduce now, and any pending reproduction handshake with the exact call to make next.',
+        perform: async function (agent) {
+            return agent.life ? await agent.life.tool('status') : lifeOff();
+        }
+    },
+    {
+        name: '!lifeRules',
+        description: 'Life Test: the rules of life (lifespan, starvation, reproduction handshake).',
+        perform: async function (agent) {
+            return agent.life ? await agent.life.tool('rules') : lifeOff();
+        }
+    },
     {
         name: "!stats",
         description: "Get your bot's location, health, hunger, and time of day.", 

@@ -57,7 +57,9 @@ export async function init(host_public=false, port=8080, auto_open_ui=true) {
     }
 }
 
-export async function createAgent(settings) {
+// options.restart 'never' (life agents) ends an agent at its first exit; options.onExit(code, signal) is told.
+// options.prefixOutput pipes the agent's output through this process with a [name] prefix.
+export async function createAgent(settings, options = {}) {
     if (!settings.profile.name) {
         console.error('Agent name is required in profile');
         return {
@@ -92,7 +94,8 @@ export async function createAgent(settings) {
             console.warn(`Attempting to connect anyway...`);
         }
 
-        const agentProcess = new AgentProcess(agent_name, mindserver_port, process_token);
+        const agentProcess = new AgentProcess(agent_name, mindserver_port, process_token,
+            { restart: options.restart, onExit: options.onExit, prefixOutput: options.prefixOutput });
         agentProcess.start(load_memory, init_message, agentIndex);
         agent_processes[settings.profile.name] = agentProcess;
     } catch (error) {

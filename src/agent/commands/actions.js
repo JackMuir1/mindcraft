@@ -2,6 +2,17 @@ import * as skills from '../library/skills.js';
 import settings from '../settings.js';
 import convoManager from '../conversation.js';
 import { routeOrNull } from '../library/route_travel.js';
+import { toolResult } from '../tool_result.js';
+
+// Life handshake steps go to the controller; they are not actions, so they never stop the running action.
+const lifeStep = (type) => async function (agent, partner, childName) {
+    if (!agent.life) return toolResult('blocked', 'Life mode is off.');
+    return await agent.life.tool(type, { partner, child: childName });
+};
+const lifeParams = (partner) => ({
+    'partner': { type: 'string', description: partner },
+    'childName': { type: 'string', description: 'The child name: 3-16 letters, digits or _, starting with a letter, never used before in this run.' },
+});
 
 
 function runAsAction (actionFn, resume = false, timeout = -1) {
@@ -30,6 +41,33 @@ function runAsAction (actionFn, resume = false, timeout = -1) {
 }
 
 export const actionsList = [
+    {
+        name: '!proposeReproduction',
+        description: 'Life Test step 1 of 3: propose to another living agent that you create a child with this name. They must accept the same name, then you confirm.',
+        params: lifeParams('The agent to have the child with.'),
+        perform: lifeStep('propose')
+    },
+    {
+        name: '!acceptReproduction',
+        description: 'Life Test step 2 of 3: accept the proposal another agent made to you, with exactly the name they proposed.',
+        params: lifeParams('The agent who proposed to you.'),
+        perform: lifeStep('accept')
+    },
+    {
+        name: '!confirmReproduction',
+        description: 'Life Test step 3 of 3: the proposer confirms after the partner accepted; the child is then born.',
+        params: lifeParams('The agent who accepted your proposal.'),
+        perform: lifeStep('confirm')
+    },
+    {
+        name: '!declineReproduction',
+        description: 'Life Test: refuse or cancel the pending reproduction handshake with this agent. It does not use up anyone\'s reproduction.',
+        params: { 'partner': { type: 'string', description: 'The other agent in the handshake.' } },
+        perform: async function (agent, partner) {
+            if (!agent.life) return toolResult('blocked', 'Life mode is off.');
+            return await agent.life.tool('decline', { partner });
+        }
+    },
     {
         name: '!newAction',
         description: 'Perform new and unknown custom behaviors that are not available as a command.', 

@@ -22,6 +22,10 @@ import { DecisionService } from './decisions.js';
 import { log, validateNameFormat, handleDisconnection } from './connection_handler.js';
 import { pushPositionIfMoved } from './topography/service.js';
 import { Feed } from './topography/feed.js';
+import { LifeClient, lifeEnabled, reviveOnJoin } from '../life/client.js';
+import { LIFE_COMMAND_NAMES } from '../life/rules.js';
+import { Observer } from './observer.js';
+import { startSmokeTimer } from '../utils/smoke.js';
 
 /** The chat command that applies a profile's skin, or null when the profile doesn't set one. */
 export function skinCommand(profile) {
@@ -45,6 +49,8 @@ export class Agent {
         this.name = (this.prompter.getName() || '').trim();
         console.log(`Initializing agent ${this.name}...`);
         console.log(`${this.name} action interface: ${this.prompter.use_tools ? 'native tool calling' : 'text !commands'}${this.prompter.use_brain ? ' (Brain/RP/Task agents)' : ''}`);
+        this.observer = new Observer(this, { output: sendOutputToServer });
+        if (this.observer.on) console.log(`${this.name} observer chat: ${this.observer.level}`);
         
         // Validate Name Format
         // connection_handler now ensures the message has [LoginGuard] prefix
@@ -60,6 +66,10 @@ export class Agent {
         this.npc = new NPCContoller(this);
         this.memory_bank = new MemoryBank();
         this.self_prompter = new SelfPrompter(this);
+        if (lifeEnabled(settings)) {
+            this.life = new LifeClient(this, { socket: serverProxy.getSocket(), agentNames: () => serverProxy.getAgents().map(a => a.name) });
+            this.life.attach();
+        }
         this.decisions = new DecisionService(this, this.prompter.profile.decisions ?? settings.decisions);
         convoManager.initAgent(this);
         if (this.prompter.use_tools) this.agentSystem = new AgentSystem(this);
@@ -78,10 +88,14 @@ export class Agent {
         }
         this.task = new Task(this, settings.task, taskStart);
         this.blocked_actions = settings.blocked_actions.concat(this.task.blocked_actions || []);
+        // Life tools can't be blocked while life mode is on.
+        if (this.life) this.blocked_actions = this.blocked_actions.filter(name => !LIFE_COMMAND_NAMES.has(name));
         blacklistCommands(this.blocked_actions);
 
         console.log(this.name, 'logging into minecraft...');
-        this.bot = initBot(this.name);
+        // A dead life agent stays dead: no automatic respawn.
+        this.bot = initBot(this.name, { respawn: !this.life });
+        if (this.life) reviveOnJoin(this.bot);
         this.bot.on('mining_progress', ({message}) => this.actions.reportProgress(message));
         // The feed owns the chunk events and the seen ledger (see topography/feed.js).
         this.feed = new Feed(this, { source: this.feedSource });
@@ -104,7 +118,8 @@ export class Agent {
         this.bot.on('login', () => {
             console.log(this.name, 'logged in!');
             serverProxy.login();
-            
+            if (!this.smokeTimer) this.smokeTimer = startSmokeTimer(settings.smoke_test_seconds);
+
             // Set skin for profile, requires Fabric Tailor. (https://modrinth.com/mod/fabrictailor)
             // With no skin configured nothing is sent: "/skin clear" is an unknown command on every
             // server without that mod, and shows up in its log at each login.
@@ -134,6 +149,7 @@ export class Agent {
               
                 this._setupEventHandlers(save_data, init_message);
                 this.startEvents();
+                this.life?.onSpawn();
               
                 if (!load_mem) {
                     if (settings.task) {
@@ -196,7 +212,10 @@ export class Agent {
         this.bot.on('whisper', respondFunc);
         
         this.bot.on('chat', (username, message) => {
-            if (serverProxy.getNumOtherAgents() > 0) return;
+            // In life mode a human (not an agent) who names this bot is answered even with other agents online.
+            const humanNamesMe = this.life && !convoManager.isOtherAgent(username)
+                && String(message).toLowerCase().includes(this.name.toLowerCase());
+            if (serverProxy.getNumOtherAgents() > 0 && !humanNamesMe) return;
             // only respond to open chat messages when there are no other agents
             respondFunc(username, message);
         });
@@ -207,7 +226,7 @@ export class Agent {
             minHunger: 14,
             bannedFood: ["rotten_flesh", "spider_eye", "poisonous_potato", "pufferfish", "chicken"]
         });
-        this.bot.autoEat.enableAuto();
+        if (!this.life || settings.life_auto_eat === true) this.bot.autoEat.enableAuto();
 
         if (save_data?.self_prompt) {
             if (init_message) {
@@ -271,6 +290,7 @@ export class Agent {
     }
 
     async handleMessage(source, message, max_responses=null) {
+        if (this.life?.dead) return false;
         const legacyStopGeneration = this.legacyStopGeneration;
         await this.checkTaskDone();
         if (!source || !message) {

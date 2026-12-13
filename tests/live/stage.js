@@ -91,6 +91,8 @@ async function javaStage(port) {
         fillsFit() { assert.doesNotMatch(server.log, /Too many blocks/, 'no fill was too big for the server'); },
         /** The server's own log so far, for a check of what it said. */
         get log() { return server.log; },
+        /** The server's folder; its world is in `world/`. */
+        dir: server.dir,
         stop: () => server.stop(),
     };
 }

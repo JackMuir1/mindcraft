@@ -5,6 +5,7 @@ import { hideBin } from 'yargs/helpers';
 import { readFileSync } from 'fs';
 import { parseBooleanEnv, parseIntegerEnv, parseJsonEnv, parseJsonObjectEnv } from './src/utils/env.js';
 import { andyKeyWarning } from './src/models/andy.js';
+import { armSmokeWatchdog, clampSmokeSeconds, SMOKE_DEFAULT_SECONDS } from './src/utils/smoke.js';
 
 function parseArguments() {
     return yargs(hideBin(process.argv))
@@ -20,11 +21,30 @@ function parseArguments() {
             type: 'string',
             describe: 'Task ID to execute'
         })
+        .option('life', {
+            type: 'boolean',
+            describe: 'Run the Life Test experiment (life_enabled)'
+        })
+        .option('smoke', {
+            type: 'boolean',
+            describe: 'Bounded verification run: agents log in, then exit within 60s'
+        })
+        .option('smoke_seconds', {
+            type: 'number',
+            describe: 'Seconds to stay up after login with --smoke (default 30, max 60)'
+        })
         .help()
         .alias('help', 'h')
         .parse();
 }
 const args = parseArguments();
+if (args.life) {
+    settings.life_enabled = true;
+}
+if (args.smoke) {
+    settings.smoke_test_seconds = clampSmokeSeconds(args.smoke_seconds ?? SMOKE_DEFAULT_SECONDS) || SMOKE_DEFAULT_SECONDS;
+    settings.auto_open_ui = false;
+}
 if (args.profiles) {
     settings.profiles = args.profiles;
 }
@@ -89,8 +109,27 @@ if (process.env.SETTINGS_JSON !== undefined) {
     }
 }
 
+// Settings or env can also set smoke_test_seconds; normalise to 0..60.
+settings.smoke_test_seconds = clampSmokeSeconds(settings.smoke_test_seconds);
+const smokeNames = [];
+if (settings.smoke_test_seconds) {
+    console.log(`[smoke] bounded run: agents exit ${settings.smoke_test_seconds}s after login`);
+    armSmokeWatchdog(settings, { allStopped: () => smokeNames.length > 0 && smokeNames.every(name => !Mindcraft.getAgentProcess(name)?.running) });
+}
+
+if (settings.life_enabled === true) {
+    // In life mode the controller spawns the life population; --profiles names that population.
+    if (args.profiles) settings.life_profiles = args.profiles;
+    if (settings.task) {
+        console.warn('Life mode ignores the task settings.');
+        delete settings.task;
+    }
+    settings.load_memory = false;
+}
+const startupProfiles = settings.life_enabled === true ? settings.life_profiles : settings.profiles;
+
 const loadedProfiles = [];
-for (const profile of Array.isArray(settings.profiles) ? settings.profiles : []) {
+for (const profile of Array.isArray(startupProfiles) ? startupProfiles : []) {
     try {
         loadedProfiles.push(JSON.parse(readFileSync(profile, 'utf8')));
     } catch {
@@ -102,9 +141,14 @@ if (andyWarning) console.warn(andyWarning);
 
 await Mindcraft.init(false, settings.mindserver_port, settings.auto_open_ui);
 
-for (let profile of settings.profiles) {
+if (settings.life_enabled === true) {
+    const { startLifeController } = await import('./src/life/controller.js');
+    await startLifeController(settings);
+}
+else for (let profile of settings.profiles) {
     const profile_json = JSON.parse(readFileSync(profile, 'utf8'));
     settings.profile = profile_json;
+    smokeNames.push(profile_json.name);
     const result = await Mindcraft.createAgent(settings);
     if (!result.success) {
         console.error(`Failed to create agent ${profile_json.name}: ${result.error}`);

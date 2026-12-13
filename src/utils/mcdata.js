@@ -154,10 +154,11 @@ export function throttlePositionPackets(bot) {
     };
 }
 
-export function initBot(username) {
+export function initBot(username, { respawn = true } = {}) {
     mc_version = settings.minecraft_version;
     const options = {
         username: username,
+        respawn,
         host: settings.host,
         port: settings.port,
         auth: settings.auth,

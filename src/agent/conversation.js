@@ -174,7 +174,8 @@ class ConversationManager {
         }
         const convo = this._getConvo(send_to);
 
-        if (settings.chat_bot_messages && open_chat)
+        // Observer chat shows every bot message, the opening one of a conversation too.
+        if ((settings.chat_bot_messages && open_chat) || agent.observer?.speech)
             runDetached(agent.openChat(`(To ${send_to}) ${message}`), `Failed to mirror message to ${send_to}`);
 
         if (convo.ignore_until_start)

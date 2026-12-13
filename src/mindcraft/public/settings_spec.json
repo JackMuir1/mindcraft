@@ -230,6 +230,11 @@
         "description": "The task object to give the agent on start. If null, the agent will not have a task.",
         "default": null
     },
+    "smoke_test_seconds": {
+        "type": "number",
+        "description": "Bounded verification run: each agent exits this many seconds after login (capped at 60). 0 disables.",
+        "default": 0
+    },
     "spawn_timeout": {
         "type": "number",
         "description": "Number of seconds allowed for the bot to spawn before throwing an error. Increase when spawning takes a while.",
@@ -323,6 +328,18 @@
         "type": "number",
         "default": 30,
         "description": "Maximum silence during active work in periodic mode."
+    },
+    "observer_chat": {
+        "type": "string",
+        "default": "auto",
+        "options": [
+            "auto",
+            "off",
+            "speech",
+            "reasoning",
+            "full"
+        ],
+        "description": "Observer chat: show bot-to-bot messages (speech), model reasoning (reasoning) and tool calls (full) in game. auto: full in life mode, off otherwise."
     },
     "model_selection": {
         "type": "object",
@@ -435,5 +452,101 @@
         "type": "number",
         "default": 1500,
         "description": "Timeout in milliseconds for one perception request."
+    },
+    "life_enabled": {
+        "type": "boolean",
+        "default": false,
+        "description": "Run the Life Test experiment (docs/life-test.md): lifespans, starvation, reproduction handshake."
+    },
+    "life_profiles": {
+        "type": "array",
+        "default": [
+            "./profiles/life/adam.json",
+            "./profiles/life/eve.json",
+            "./profiles/life/alex.json",
+            "./profiles/life/steve.json"
+        ],
+        "description": "Profiles of the initial life population, used instead of profiles in life mode."
+    },
+    "life_child_template": {
+        "type": "string",
+        "default": "./profiles/life/_template.json",
+        "description": "Profile template for children; the parents choose only the name."
+    },
+    "life_base_profile": {
+        "type": "string",
+        "default": "survival",
+        "description": "Base profile of every life agent.",
+        "options": [
+            "survival",
+            "assistant",
+            "creative",
+            "god_mode"
+        ]
+    },
+    "life_time_scale": {
+        "type": "number",
+        "default": 1.0,
+        "description": "Real seconds per life-second; every life duration is multiplied by it."
+    },
+    "life_max_age_range": {
+        "type": "array",
+        "default": [
+            150,
+            210
+        ],
+        "description": "Range [min, max] of the hidden max age drawn uniformly at birth (life-seconds)."
+    },
+    "life_starvation_seconds": {
+        "type": "number",
+        "default": 90,
+        "description": "An agent dies if it eats nothing within this window; each meal resets it (life-seconds)."
+    },
+    "life_min_reproduce_age": {
+        "type": "number",
+        "default": 30,
+        "description": "Minimum age before an agent may reproduce (life-seconds)."
+    },
+    "life_max_reproductions": {
+        "type": "number",
+        "default": 1,
+        "description": "Completed reproduction handshakes allowed per life."
+    },
+    "life_population_cap": {
+        "type": "number",
+        "default": 6,
+        "description": "Maximum living agents; births are refused at the cap."
+    },
+    "life_handshake_timeout": {
+        "type": "number",
+        "default": 30,
+        "description": "The reproduction handshake must complete within this (life-seconds)."
+    },
+    "life_run_max_seconds": {
+        "type": "number",
+        "default": 1800,
+        "description": "The run ends after this long (life-seconds), or when the population reaches 0."
+    },
+    "life_seed": {
+        "type": "number",
+        "default": null,
+        "description": "Seed for the max-age RNG; null picks one and records it in the run log."
+    },
+    "life_start_food": {
+        "type": "object",
+        "default": {
+            "bread": 5
+        },
+        "description": "Items given to every life agent at spawn, as {item: count}."
+    },
+    "life_auto_eat": {
+        "type": "boolean",
+        "default": false,
+        "description": "Let mineflayer auto-eat for life agents; false makes them eat deliberately."
+    },
+    "life_exit_on_end": {
+        "type": "boolean",
+        "default": true,
+        "description": "Shut down the MindServer once the life run has ended and summary.json is written."
     }
 }
