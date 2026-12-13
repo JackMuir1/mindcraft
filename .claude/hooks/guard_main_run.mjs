@@ -2,12 +2,12 @@
 import { fileURLToPath } from 'node:url';
 
 const LAUNCH = /(^|[\s;&|(`'"])(node(\.exe)?\s+([^\s;&|]+\s+)*?(\.[\\/])?main\.js|npm(\.cmd)?\s+(run\s+)?start)(\s|$|;|&|\||`|'|"|\))/;
-const SMOKE = /(^|\s)--smoke(\s|$)/;
-const SMOKE_OFF = /--(no-smoke|smoke=(false|0))/;
+const SMOKE = /(^|\s)--smoke(_no_llm)?(\s|$)/;
+const SMOKE_OFF = /--(no-smoke|smoke=(false|0)|smoke_no_llm=(false|0))/;
 
 /** Returns a block reason for an unbounded launch, or null when the command is allowed. */
 export function checkCommand(command) {
-    if (typeof command !== 'string' || !LAUNCH.test(command) || /(^|\s)(--help|-h)(\s|$)/.test(command)) return null;
+    if (typeof command !== 'string' || !LAUNCH.test(command) || /(^|\s)(--help|-h|--check)(\s|$)/.test(command)) return null;
     // Each shell segment that launches must itself carry --smoke.
     const unbounded = command.split(/&&|\|\||;|\|/).some(part => LAUNCH.test(part) && !(SMOKE.test(part) && !SMOKE_OFF.test(part)));
     if (!unbounded) return null;

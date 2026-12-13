@@ -59,3 +59,17 @@ test('hook script exits 2 for a blocked command and 0 otherwise', () => {
     assert.equal(run('node main.js').status, 2);
     assert.equal(run('node main.js --smoke').status, 0);
 });
+
+test('armSmokeWatchdog runs a graceful deadline handler first, then forces exit', () => {
+    const timers = [];
+    const schedule = (fn, ms) => { timers.push({ fn, ms }); return {}; };
+    const codes = [];
+    let graceful = 0;
+    armSmokeWatchdog({ smoke_test_seconds: 30, spawn_timeout: 30 }, { schedule, repeat: () => ({}), onDeadline: () => { graceful++; }, exit: c => codes.push(c) });
+    timers[0].fn();
+    assert.equal(graceful, 1);
+    assert.deepEqual(codes, []);
+    assert.equal(timers[1].ms, 15000);
+    timers[1].fn();
+    assert.deepEqual(codes, [2]);
+});

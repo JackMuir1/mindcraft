@@ -1,6 +1,8 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import settings from '../agent/settings.js';
+import { NoLlm } from './no_llm.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,6 +84,8 @@ export function selectAPI(profile) {
 }
 
 export function createModel(profile) {
+    // smoke_no_llm: never build a real provider, so no key is read and no request can be sent.
+    if (settings.smoke_no_llm === true) return new NoLlm(profile.model);
     if (profile.api) profile.api = apiAliases[profile.api] || profile.api;
     if (apiMap[profile.model]) {
         // if the model value is an api (instead of a specific model name)

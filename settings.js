@@ -156,6 +156,7 @@ const settings = {
 
     "spawn_timeout": 30, // num seconds allowed for the bot to spawn before throwing error. Increase when spawning takes a while.
     "smoke_test_seconds": 0, // bounded verification run: agents exit this many seconds after login (max 60, 0 = off). Use `node main.js --smoke`.
+    "smoke_no_llm": false, // with --smoke: replace every model with an offline stub (no AI API calls or keys). Use `node main.js --smoke_no_llm`.
     "block_place_delay": 0, // delay between placing blocks (ms) if using newAction. helps avoid bot being kicked by anti-cheat mechanisms on servers.
 
     // Optional Cartography map service (https://github.com/milkucha/cartography-service).

@@ -166,4 +166,10 @@ main.js ──► src/mindcraft/mindcraft.js  (init MindServer, createAgent per 
 - **Exact command to run agents: `node main.js --smoke`** (`--smoke_seconds N`, default 30, max 60; combine with `--life` or
   `--profiles ...`; `npm start -- --smoke` also works). Agents exit N s after "logged in!" and the process ends, with a hard
   deadline of `spawn_timeout + N + 15` s (`src/utils/smoke.js`). `.claude/hooks/guard_main_run.mjs` blocks launches without it.
+- **Default to `node main.js --smoke_no_llm`** (implies `--smoke`; also with `--life` or `--profiles ...`). Every model is replaced
+  by an offline stub (`src/models/no_llm.js`: no API call, no key needed, embeddings and the decision classifier off), so use it
+  for login, connection, data pack, life-controller and shutdown checks.
+- **Smoke runs with live AI API access (plain `--smoke`) are rare and deliberate**: use them sparingly, for select runs only,
+  and keep N short. Prefer no AI API connection whenever possible: `--smoke_no_llm`, offline tests (`npm test`), fakes, the
+  `replay` provider, or code review.
 - do not run main.js past the point when the server outputs: "$AGENT_NAME logged in!". At this point you are unable to view the minecraft game state so assume that logging in implies a functioning agent. If you want to extend this window of a functioning agent, an explicit function must be created that end the agent process after a certain time not exceeding 1 minute past log in. Agents running cost money and are to be used sparingly for verification

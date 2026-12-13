@@ -1,4 +1,5 @@
 import { getKey } from '../utils/keys.js';
+import settings from './settings.js';
 
 const providers={
     typesafe:{url:'https://api.typesafe.ai/v1/systemone',key:'TYPESAFE_API_KEY',model:'jev-latest'},
@@ -35,7 +36,7 @@ export function decodeDecision(provider,response,questions) {
 export class DecisionService {
     constructor(agent,config={}, {fetcher=fetch}={}) {
         this.agent=agent;this.config={provider:'openrouter',timeout_ms:4000,min_confidence:0.6,min_probability:0.85,chat_triage:true,task_status:true,goal_check:true,...config};
-        this.fetcher=fetcher;this.enabled=Boolean(config.enabled);this.calls=0;this.lastError=null;
+        this.fetcher=fetcher;this.enabled=Boolean(config.enabled)&&settings.smoke_no_llm!==true;this.calls=0;this.lastError=null;
         if(!this.enabled) return;
         const c=this.config;
         if(!providers[c.provider]) throw new Error('decisions.provider must be typesafe, openrouter, or openai');

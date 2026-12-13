@@ -29,6 +29,10 @@ function parseArguments() {
             type: 'boolean',
             describe: 'Bounded verification run: agents log in, then exit within 60s'
         })
+        .option('smoke_no_llm', {
+            type: 'boolean',
+            describe: 'Smoke run with every model replaced by an offline stub (no AI API calls); implies --smoke'
+        })
         .option('smoke_seconds', {
             type: 'number',
             describe: 'Seconds to stay up after login with --smoke (default 30, max 60)'
@@ -41,7 +45,8 @@ const args = parseArguments();
 if (args.life) {
     settings.life_enabled = true;
 }
-if (args.smoke) {
+if (args.smoke_no_llm) settings.smoke_no_llm = true;
+if (args.smoke || args.smoke_no_llm) {
     settings.smoke_test_seconds = clampSmokeSeconds(args.smoke_seconds ?? SMOKE_DEFAULT_SECONDS) || SMOKE_DEFAULT_SECONDS;
     settings.auto_open_ui = false;
 }
@@ -110,11 +115,17 @@ if (process.env.SETTINGS_JSON !== undefined) {
 }
 
 // Settings or env can also set smoke_test_seconds; normalise to 0..60.
+// smoke_no_llm always implies a bounded run, however it was set.
+if (settings.smoke_no_llm === true && !clampSmokeSeconds(settings.smoke_test_seconds)) settings.smoke_test_seconds = SMOKE_DEFAULT_SECONDS;
 settings.smoke_test_seconds = clampSmokeSeconds(settings.smoke_test_seconds);
 const smokeNames = [];
+let lifeController = null;
 if (settings.smoke_test_seconds) {
-    console.log(`[smoke] bounded run: agents exit ${settings.smoke_test_seconds}s after login`);
-    armSmokeWatchdog(settings, { allStopped: () => smokeNames.length > 0 && smokeNames.every(name => !Mindcraft.getAgentProcess(name)?.running) });
+    console.log(`[smoke] bounded run: agents exit ${settings.smoke_test_seconds}s after login${settings.smoke_no_llm === true ? ' (no AI API: models stubbed)' : ''}`);
+    // Life mode must exit through its controller (summary written) once the agents are gone.
+    if (settings.life_enabled === true) settings.life_exit_on_end = true;
+    armSmokeWatchdog(settings, {
+        onDeadline: () => lifeController?.stop('smoke deadline'), allStopped: () => smokeNames.length > 0 && smokeNames.every(name => !Mindcraft.getAgentProcess(name)?.running) });
 }
 
 if (settings.life_enabled === true) {
@@ -143,7 +154,7 @@ await Mindcraft.init(false, settings.mindserver_port, settings.auto_open_ui);
 
 if (settings.life_enabled === true) {
     const { startLifeController } = await import('./src/life/controller.js');
-    await startLifeController(settings);
+    lifeController = await startLifeController(settings);
 }
 else for (let profile of settings.profiles) {
     const profile_json = JSON.parse(readFileSync(profile, 'utf8'));

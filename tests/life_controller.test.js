@@ -293,3 +293,27 @@ test('spawned life agents pipe their output with a name prefix', async t => {
     await ctx.controller.start();
     assert.ok(ctx.calls.created.every(c => c.options.prefixOutput === true));
 });
+
+test('smoke mode: agents get smoke_test_seconds and their clean exits end the run with a summary', async t => {
+    const ctx = setup(t, { smoke_test_seconds: 30, life_exit_on_end: true });
+    await startAndSpawn(ctx);
+    for (const { settings } of ctx.calls.created) assert.equal(settings.smoke_test_seconds, 30);
+    for (const { options } of ctx.calls.created) options.onExit(0, null);
+    await ctx.advance(1);
+    assert.equal(ctx.events().find(e => e.type === 'run_end').reason, 'population_zero');
+    const summary = JSON.parse(readFileSync(path.join(ctx.dir, '_life', 'run1', 'summary.json'), 'utf8'));
+    assert.equal(summary.agents.length, 2);
+    await ctx.advance(10);
+    await new Promise(resolve => setImmediate(resolve));
+    ctx.clock.t += 1000; ctx.runTimers();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ctx.calls.exit, 0);
+});
+
+test('smoke mode: a deadline stop writes the summary before exiting', async t => {
+    const ctx = setup(t, { smoke_test_seconds: 30, life_exit_on_end: true });
+    await startAndSpawn(ctx);
+    void ctx.controller.stop('smoke deadline');
+    const summary = JSON.parse(readFileSync(path.join(ctx.dir, '_life', 'run1', 'summary.json'), 'utf8'));
+    assert.equal(summary.end_reason, 'stopped');
+});

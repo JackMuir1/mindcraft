@@ -163,7 +163,7 @@ export class Prompter {
                 embedding_model_profile = null;
             }
         }
-        if (this.profile.embedding === false) {
+        if (this.profile.embedding === false || settings.smoke_no_llm === true) {
             this.embedding_model = null;
         }
         else if (embedding_model_profile) {

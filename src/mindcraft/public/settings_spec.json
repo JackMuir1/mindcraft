@@ -235,6 +235,11 @@
         "description": "Bounded verification run: each agent exits this many seconds after login (capped at 60). 0 disables.",
         "default": 0
     },
+    "smoke_no_llm": {
+        "type": "boolean",
+        "description": "Smoke runs only: replace every model with an offline stub so no AI API is contacted and no key is needed.",
+        "default": false
+    },
     "spawn_timeout": {
         "type": "number",
         "description": "Number of seconds allowed for the bot to spawn before throwing an error. Increase when spawning takes a while.",
