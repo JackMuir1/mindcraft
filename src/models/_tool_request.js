@@ -170,6 +170,11 @@ export async function sendToolRequest(provider, turns, systemMessage, tools = []
     const pack = { ...params, model, messages, stream: false, ...(tools.length ? { tools } : {}),
         ...(responseFormat ? { response_format: { ...responseFormat, json_schema: { ...responseFormat.json_schema, strict: false } } } : {}),
     };
+    // OpenAI chat completions takes a flat reasoning_effort, not the Responses API's reasoning object
+    if (provider.constructor.prefix === 'openai' && pack.reasoning?.effort !== undefined && pack.reasoning_effort === undefined) {
+        pack.reasoning_effort = pack.reasoning.effort;
+        delete pack.reasoning;
+    }
     if (provider.constructor.prefix === 'ollama' || provider.constructor.prefix === 'ollama_cloud') {
         const response = await provider.send(provider.chat_endpoint, { ...pack, messages: messages.map(turn => {
             if (!turn.tool_calls) return turn;

@@ -1,7 +1,13 @@
 {
-    "name": "andy",
+    "name": "jackbot",
 
-    "model": "andy/auto/mindcraft",
-    "embedding": "andy/auto/mindcraft"
+    "model": {
+        "model": "gpt-6-luna",
+        "params": {
+            "reasoning": {
+                "effort": "none"
+            }
+        }
+    }
 
 }

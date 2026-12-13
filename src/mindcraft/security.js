@@ -74,6 +74,48 @@ export function isAuthorizedControlRequest(providedToken, expectedToken) {
     return timingSafeEqual(expectedBuffer, providedBuffer);
 }
 
+// Splits a Host-style value ("name:port", "[::1]:port") into a lowercase hostname.
+function hostnameOf(hostHeader) {
+    const value = String(hostHeader).trim().toLowerCase();
+    if (value.startsWith('[')) return value.slice(0, value.indexOf(']') + 1);
+    return value.split(':')[0];
+}
+
+function isLoopbackHostname(hostname) {
+    if (hostname === 'localhost' || hostname === '[::1]') return true;
+    return isIP(hostname) === 4 && hostname.startsWith('127.');
+}
+
+export function parseAllowedHosts(value = process.env.MINDCRAFT_ALLOWED_HOSTS) {
+    return String(value ?? '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Blocks cross-site and DNS-rebinding requests from browsers. A request is allowed when its Origin
+ * (sent by browsers on WebSocket and cross-origin requests) names the same host as its Host header,
+ * and, on a loopback bind, the Host header names a loopback address. Clients that send no Origin,
+ * such as agent processes, pass the Origin check. MINDCRAFT_ALLOWED_HOSTS lists extra host names
+ * (e.g. a reverse proxy's) that are accepted in either header.
+ */
+export function isAllowedMindServerRequest(headers = {}, bindHost = resolveMindServerBindHost(), allowedHosts = parseAllowedHosts()) {
+    const host = headers.host;
+    if (typeof host !== 'string' || !host.trim()) return false;
+    const hostname = hostnameOf(host);
+    const allowed = new Set(allowedHosts.map(hostnameOf));
+    if (isLoopbackBindHost(bindHost) && !isLoopbackHostname(hostname) && !allowed.has(hostname)) return false;
+
+    const origin = headers.origin;
+    if (origin === undefined) return true;
+    let originHost;
+    try {
+        originHost = new URL(origin).host.toLowerCase();
+    } catch {
+        return false;
+    }
+    if (!originHost) return false;
+    return originHost === host.trim().toLowerCase() || allowed.has(hostnameOf(originHost));
+}
+
 // Clients run alongside MindServer; wildcard binds need a concrete local address.
 export function mindServerClientUrl(port, hostPublic = false, bindHost = process.env.MINDCRAFT_BIND_HOST) {
     let host = resolveMindServerBindHost(hostPublic, bindHost);

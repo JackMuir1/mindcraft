@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import * as mindcraft from './mindcraft.js';
 import { readFileSync } from 'fs';
 import {
+    isAllowedMindServerRequest,
     isAuthorizedControlRequest,
     resolveControlToken,
     resolveMindServerBindHost,
@@ -134,9 +135,17 @@ function isAgentSocketAuthorized(socket, agentName) {
 export function createMindServer(host_public = false, port = 8080) {
     const controlToken = resolveControlToken(host_public);
     const host = resolveMindServerBindHost(host_public);
+    const isAllowedRequest = (req) => isAllowedMindServerRequest(req.headers, host);
     const app = express();
+    // Reject cross-site and DNS-rebinding requests before any route runs.
+    app.use((req, res, next) => {
+        if (isAllowedRequest(req)) return next();
+        res.status(403).send('Forbidden: cross-origin MindServer request.');
+    });
     server = http.createServer(app);
-    io = new Server(server);
+    io = new Server(server, {
+        allowRequest: (req, callback) => callback(null, isAllowedRequest(req)),
+    });
     let shutdownRequested = false;
     const shutdown = () => {
         if (shutdownRequested) return;

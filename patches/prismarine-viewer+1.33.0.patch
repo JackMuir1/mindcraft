@@ -1,3 +1,36 @@
+diff --git a/node_modules/prismarine-viewer/lib/mineflayer.js b/node_modules/prismarine-viewer/lib/mineflayer.js
+index 06634bf..8503b1f 100644
+--- a/node_modules/prismarine-viewer/lib/mineflayer.js
++++ b/node_modules/prismarine-viewer/lib/mineflayer.js
+@@ -1,13 +1,15 @@
+ const EventEmitter = require('events')
+ const { WorldView } = require('../viewer')
+ 
+-module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, prefix = '' }) => {
++module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, prefix = '', host = '127.0.0.1' }) => {
+   const express = require('express')
+ 
+   const app = express()
+   const http = require('http').createServer(app)
+ 
+-  const io = require('socket.io')(http, { path: prefix + '/socket.io' })
++  // Only accept same-origin browsers (the viewer page itself) to block cross-site reads.
++  const sameOrigin = (req) => { const o = req.headers.origin; if (o === undefined) return true; try { return new URL(o).host === req.headers.host } catch { return false } }
++  const io = require('socket.io')(http, { path: prefix + '/socket.io', allowRequest: (req, cb) => cb(null, sameOrigin(req)) })
+ 
+   const { setupRoutes } = require('./common')
+   setupRoutes(app, prefix)
+@@ -78,8 +80,8 @@ module.exports = (bot, { viewDistance = 6, firstPerson = false, port = 3000, pre
+     })
+   })
+ 
+-  http.listen(port, () => {
+-    console.log(`Prismarine viewer web server running on *:${port}`)
++  http.listen(port, host, () => {
++    console.log(`Prismarine viewer web server running on ${host}:${port}`)
+   })
+ 
+   bot.viewer.close = () => {
 diff --git a/node_modules/prismarine-viewer/viewer/lib/entity/Entity.js b/node_modules/prismarine-viewer/viewer/lib/entity/Entity.js
 index 8945452..dab25be 100644
 --- a/node_modules/prismarine-viewer/viewer/lib/entity/Entity.js
@@ -12,9 +45,11 @@ index 8945452..dab25be 100644
      this.mesh = new THREE.Object3D()
      for (const [name, jsonModel] of Object.entries(e.geometry)) {
 diff --git a/node_modules/prismarine-viewer/viewer/lib/models.js b/node_modules/prismarine-viewer/viewer/lib/models.js
+index 9f8938e..434899b 100644
 --- a/node_modules/prismarine-viewer/viewer/lib/models.js
 +++ b/node_modules/prismarine-viewer/viewer/lib/models.js
-@@ -480,6 +480,6 @@ function matchProperties (block, properties) {
+@@ -479,7 +479,7 @@ function matchProperties (block, properties) {
+ 
  function getModelVariants (block, blockStates) {
    // air, cave_air, void_air and so on...
 -  if (block.name.includes('air')) return []
